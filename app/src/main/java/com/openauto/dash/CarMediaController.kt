@@ -388,17 +388,22 @@ class CarMediaController(private val context: Context) {
     }
 
     private fun publishStock(controller: MediaController?): Boolean {
-        val pkg = when {
+        val unit = when {
             // A Topway unit's radio has no session: it shows while it is the unit's source and no app plays.
             // Its Bluetooth app's sessions say they play for hours: with the radio the source, they don't.
             TopwayRadio.isSource.value && (controller?.playbackState?.state != PlaybackState.STATE_PLAYING ||
                 TopwayMedia.steers(controller?.packageName)) -> HeadUnitMedia.TOPWAY_RADIO
             controller != null -> controller.packageName?.takeIf {
-                HeadUnitMedia.isStock(it) && controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
+                // The firmware's music player always: its session drops every command, whatever it shows.
+                HeadUnitMedia.isStock(it) && (it == HeadUnitMedia.MUSIC_PACKAGE ||
+                    controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank())
             }
             else -> HeadUnitMedia.source()?.takeIf(HeadUnitMedia::isStock)
         }
-        val state = pkg?.let(HeadUnitMedia::state)
+        val unitState = unit?.let(HeadUnitMedia::state)
+        // The unit's own player says nothing: the linked phone's (Spotify over a Bluetooth app we can't read).
+        val pkg = if (unitState != null) unit else HeadUnitMedia.PHONE.takeIf { phoneShown(controller) }
+        val state = unitState ?: pkg?.let(HeadUnitMedia::state)
         val was = stockShown
         stockShown = if (state != null) pkg else null
         if (stockShown != null && was == null) main.postDelayed(stockTick, STOCK_TICK_MS)
@@ -410,6 +415,19 @@ class CarMediaController(private val context: Context) {
         main.removeCallbacks(emptyRecheck)
         _mediaState.value = state!!
         return true
+    }
+
+    /**
+     * The phone's track wins while it plays over a session that doesn't (or names nothing,
+     * like most units' Bluetooth app), and when nothing else plays; an untitled factory player
+     * playing keeps the tile.
+     */
+    private fun phoneShown(controller: MediaController?): Boolean {
+        val p = HeadUnitMedia.phone ?: return false
+        if (controller == null) return true
+        val titled = !controller.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank()
+        val playing = controller.playbackState?.state == PlaybackState.STATE_PLAYING
+        return if (p.playing) !titled || !playing else !titled && !playing
     }
 
     /** The package whose name is saved as the last media app, so it's written only when it changes. */
@@ -487,10 +505,18 @@ class CarMediaController(private val context: Context) {
      */
     fun playPause() {
         if (DemoMode.isOn) return DemoMode.playPause()
-        stockShown?.let { return HeadUnitMedia.playPause(context, it) }
+        (stockShown ?: phoneRelayed())?.let { return HeadUnitMedia.playPause(context, it) }
         if (topway(if (_mediaState.value.isPlaying) TopwayMedia.Command.PAUSE else TopwayMedia.Command.PLAY)) return
         val controls = activeController?.transportControls ?: return startLastPlayer()
         if (_mediaState.value.isPlaying) controls.pause() else controls.play()
+    }
+
+    /**
+     * The session shown is the linked phone's own track, relayed by the unit's Bluetooth app.
+     * Such apps often ignore a session's commands; the phone itself never does.
+     */
+    private fun phoneRelayed(): String? = HeadUnitMedia.PHONE.takeIf {
+        sameTrack(HeadUnitMedia.phone?.title, activeController?.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE))
     }
 
     /**
@@ -518,7 +544,7 @@ class CarMediaController(private val context: Context) {
             if (_mediaState.value.isPlaying != play) DemoMode.playPause()
             return
         }
-        stockShown?.let {
+        (stockShown ?: phoneRelayed())?.let {
             if (_mediaState.value.isPlaying != play) HeadUnitMedia.playPause(context, it)
             return
         }
@@ -535,7 +561,7 @@ class CarMediaController(private val context: Context) {
      */
     fun openPlayer(): Boolean {
         if (DemoMode.isOn) return false
-        val pkg = (stockShown ?: activeController?.packageName ?: getLastMediaPackage(context))?.takeIf { it != context.packageName }
+        val pkg = (stockShown?.takeIf { it != HeadUnitMedia.PHONE } ?: activeController?.packageName ?: getLastMediaPackage(context))?.takeIf { it != context.packageName }
         if (pkg != null && AppLauncher.launch(context, pkg)) return true
         return context.launchSafely(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
     }
@@ -565,14 +591,14 @@ class CarMediaController(private val context: Context) {
 
     fun next() {
         if (DemoMode.isOn) return DemoMode.next()
-        stockShown?.let { return HeadUnitMedia.next(context, it, activeController) }
+        (stockShown ?: phoneRelayed())?.let { return HeadUnitMedia.next(context, it, activeController) }
         if (topway(TopwayMedia.Command.NEXT)) return
         activeController?.transportControls?.skipToNext()
     }
 
     fun previous() {
         if (DemoMode.isOn) return DemoMode.previous()
-        stockShown?.let { return HeadUnitMedia.previous(context, it, activeController) }
+        (stockShown ?: phoneRelayed())?.let { return HeadUnitMedia.previous(context, it, activeController) }
         if (topway(TopwayMedia.Command.PREVIOUS)) return
         activeController?.transportControls?.skipToPrevious()
     }
@@ -652,6 +678,10 @@ class CarMediaController(private val context: Context) {
  * The artist line of a tile that gives the station its own line above the song: without the
  * station again. On a radio's own text the artist field is the station, and the line stays empty.
  */
+/** Whether the unit's session names the track the linked phone plays. */
+internal fun sameTrack(phoneTitle: String?, sessionTitle: String?): Boolean =
+    !phoneTitle.isNullOrBlank() && phoneTitle.trim().equals(sessionTitle?.trim(), ignoreCase = true)
+
 internal fun artistBesideStation(state: MediaState): String =
     state.artist.removeSuffix(" · " + state.station).takeUnless { it == state.station }.orEmpty()
 

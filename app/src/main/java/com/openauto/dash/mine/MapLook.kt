@@ -30,7 +30,6 @@ internal object MapLook {
         loaded: Style? = null
     ) {
         MapOptionsStore.load(context)
-        followBearing(map)
         MapLayers.watch(context, scope, map, loaded)
         scope.launch {
             MapOptionsStore.current.collect { options ->
@@ -55,31 +54,16 @@ internal object MapLook {
 
     fun apply(map: MapLibreMap, options: MapOptions) {
         map.uiSettings.setAllGesturesEnabled(options.gestures)
-        // Ours is drawn on top ([MapCompass]): the library's would only show when the map is turned.
+        // The map's own compass is not shown; the car marker uses GPS direction when selected.
         map.uiSettings.isCompassEnabled = false
 
-        // Car marker mode: simple dot (NORMAL), compass arrow (COMPASS), or auto.
+        // Car marker mode: simple dot, GPS direction, or automatic.
         val lc = map.locationComponent
         lc.renderMode = when (options.carMarkerMode) {
             CarMarkerMode.SIMPLE -> RenderMode.NORMAL
-            CarMarkerMode.COMPASS -> RenderMode.COMPASS
+            CarMarkerMode.COMPASS -> RenderMode.GPS
             CarMarkerMode.AUTO -> RenderMode.NORMAL // fallback; auto logic handled in enableLocation
         }
     }
 
-    /** Maps already listened to: the listener survives recompositions, so it is added once. */
-    private val watched = java.util.WeakHashMap<MapLibreMap, Boolean>()
-
-    /** Keeps [MapBearing] on what the camera faces, a degree at a time. */
-    private fun followBearing(map: MapLibreMap) {
-        if (watched.put(map, true) != null) return
-        runCatching {
-            map.addOnCameraMoveListener {
-                val now = ((map.cameraPosition.bearing.toFloat() % 360f) + 360f) % 360f
-                val before = MapBearing.degrees.value
-                val step = kotlin.math.abs(now - before).let { kotlin.math.min(it, 360f - it) }
-                if (step >= 0.5f) MapBearing.degrees.value = now
-            }
-        }
-    }
 }

@@ -397,6 +397,9 @@ internal object EmbeddedApp {
      */
     private const val KEYBOARD_GRACE_MS = 4_000L
 
+    /** How long after a tap in a tile its keyboard is first looked for ([declineKeysWhileTyping]). */
+    private const val TYPING_LOOK_MS = 700L
+
     /** A key's second chance, once the main screen is back in front. */
     private const val KEY_AGAIN_MS = 150L
 
@@ -471,6 +474,9 @@ internal object EmbeddedApp {
 
     /** [activity] shows (onStart), or null once it no longer does (onStop). */
     fun dashboardShown(activity: Activity?) {
+        // Coming or going, the dashboard's window takes the keys as any window does.
+        givingBack?.cancel()
+        (activity ?: dashboard?.get())?.let { DashboardFocus.decline(it, DashboardFocus.Reason.TILE_TYPING, false) }
         dashboard = activity?.let { WeakReference(it) }
         dashboardTask = activity?.taskId
         if (activity == null) {
@@ -757,6 +763,8 @@ internal object EmbeddedApp {
      * thread; null when there was nothing to do.
      */
     fun giveKeysBack(force: Boolean = false): Job? {
+        // Before anything else: a window that declines the keys can't be given them.
+        dashboard?.get()?.let { DashboardFocus.decline(it, DashboardFocus.Reason.TILE_TYPING, false) }
         if (!keysAway && !force) return null
         val activity = dashboard?.get() ?: return null
         keysAway = false
@@ -947,15 +955,30 @@ internal object EmbeddedApp {
         keysAway = true
         givingBack?.cancel()
         givingBack = mainScope.launch {
+            // The app is typing: its pop-up lists (Waze's addresses) closed the moment a finger
+            // landed on the dashboard, which took the keys before the tap reached the app.
+            delay(TYPING_LOOK_MS)
+            declineKeysWhileTyping()
             repeat(GIVE_BACK_TRIES) { look ->
-                delay(if (look == 0) KEYBOARD_GRACE_MS else GIVE_BACK_MS)
+                delay(if (look == 0) KEYBOARD_GRACE_MS - TYPING_LOOK_MS else GIVE_BACK_MS)
                 val activity = dashboard?.get() ?: return@launch
                 if (!keyboardUp(activity)) {
                     giveKeysBack()
                     return@launch
                 }
+                declineKeysWhileTyping()
             }
+            // Given up looking: the dashboard takes the keys at its next touch, as before.
+            dashboard?.get()?.let { DashboardFocus.decline(it, DashboardFocus.Reason.TILE_TYPING, false) }
         }
+    }
+
+    /** The keyboard is up for a tile's app that has the keys: the dashboard's window leaves them there. Main thread. */
+    private fun declineKeysWhileTyping() {
+        val activity = dashboard?.get() ?: return
+        if (keysAway && !dashboardFocused && keyboardUp(activity) &&
+            DashboardFocus.decline(activity, DashboardFocus.Reason.TILE_TYPING, true)
+        ) Log.i(TAG, "dashboard declines the keys while a tile's app is typing")
     }
 
     /** Whether the on-screen keyboard shows (for an app inside a tile, typing a search). */
@@ -1143,6 +1166,9 @@ internal object EmbeddedApp {
             ?: current?.takeIf { it in ready }
             ?: ready.lastOrNull()
 
+    /** Whether the app was handed an intent on its tile ([Host.open]) moments before [now]: a second screen then is the intent's own. */
+    fun justHanded(handedAt: Long, now: Long): Boolean = handedAt != 0L && now - handedAt < LEARN_MS
+
     /**
      * True when an app's [stacks] show it running twice, as the unit makes it
      * at power-up: once on its tile's display [tileDisplay] and once more full
@@ -1183,6 +1209,9 @@ internal object EmbeddedApp {
 
         /** When a screen was last asked for on the tile's display (elapsedRealtime): a start, an intent, a player. */
         @Volatile private var openedAt = 0L
+
+        /** When the app was last handed an intent or a screen of its own on the tile ([open]), 0 if never. */
+        @Volatile private var handedAt = 0L
 
         /**
          * The app whose windows show this one: [packageName] itself, or the
@@ -1470,6 +1499,7 @@ internal object EmbeddedApp {
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(vd.displayId)
             runCatching { HiddenApi.invoke(ActivityOptions::class.java, options, "setLaunchWindowingMode", WINDOWING_MODE_FULLSCREEN) }
             openedAt = SystemClock.elapsedRealtime()
+            handedAt = openedAt
             val ok = runCatching { context.startActivity(intent, options.toBundle()) }
                 .onFailure { Log.w(TAG, "$packageName refused the intent on display ${vd.displayId}", it) }
                 .isSuccess
@@ -1492,6 +1522,7 @@ internal object EmbeddedApp {
             @Suppress("DEPRECATION")
             if (Build.VERSION.SDK_INT >= 34) options.setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
             openedAt = SystemClock.elapsedRealtime()
+            handedAt = openedAt
             val ok = runCatching { screen.send(context, 0, null, null, null, null, options.toBundle()) }
                 .onFailure { Log.w(TAG, "$packageName refused its screen on display ${vd.displayId}", it) }
                 .isSuccess
@@ -1906,7 +1937,9 @@ internal object EmbeddedApp {
          * opens a second screen of its own on purpose is not closed over and over.
          */
         private fun runningTwice(found: List<WindowListing.AppStack>, id: Int): Boolean =
-            runsTwice(found, id) && (restartedAt == 0L || SystemClock.elapsedRealtime() - restartedAt > RESTART_COOLDOWN_MS)
+            // Waze takes a destination on a passing screen that this unit opens on the main
+            // screen: closed for "running twice" there, it lost the destination and its picture.
+            !justHanded(handedAt, SystemClock.elapsedRealtime()) && runsTwice(found, id) && (restartedAt == 0L || SystemClock.elapsedRealtime() - restartedAt > RESTART_COOLDOWN_MS)
 
         private suspend fun shell(cmd: String, what: String) {
             val out = runGuarded { DockShell.shell(context, cmd) }.getOrElse { "failed: ${it.message}" }

@@ -12,7 +12,6 @@ class MapOptionsTest {
     fun theDefaultsLeaveTheMapAsItWas() {
         val d = MapOptions()
         assertTrue("the map is touched by hand as before", d.gestures)
-        assertTrue("the compass is drawn", d.compass)
         assertFalse("no tiles from another service until asked", d.traffic)
         assertTrue(d.isDefault)
     }
@@ -20,7 +19,7 @@ class MapOptionsTest {
     @Test
     fun aKeptFileWithTheDefaultsIsStillTheDefault() {
         // The store hands back what it read; the defaults are what an untouched map keeps.
-        val read = MapOptions(gestures = true, compass = true, traffic = false)
+        val read = MapOptions(gestures = true, traffic = false)
         assertTrue(read.isDefault)
         assertEquals(MapOptions(), read)
     }
@@ -28,7 +27,6 @@ class MapOptionsTest {
     @Test
     fun switchingOneIsNotTheDefault() {
         assertFalse(MapOptions(gestures = false).isDefault)
-        assertFalse(MapOptions(compass = false).isDefault)
         assertFalse(MapOptions(traffic = true).isDefault)
     }
 

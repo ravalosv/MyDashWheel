@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -147,6 +148,10 @@ internal fun PhoneMessageSheet(item: NotifItem, onDismiss: () -> Unit) {
             .takeIf { it.resolveActivity(context.packageManager) != null }
     }
     val lines = item.messages.ifEmpty { listOf(ConversationLine("", item.text, item.postedAt)) }
+    // What was dictated and its Send button come last, under the fold on a 720-pixel screen: after
+    // Google's listening screen closed, nothing seemed to have happened (#178). Brought into view.
+    val scroll = rememberScrollState()
+    LaunchedEffect(draft, scroll.maxValue) { if (draft != null) scroll.animateScrollTo(scroll.maxValue) }
     val spoken = spokenMessage(item)
 
     AlertDialog(
@@ -167,7 +172,7 @@ internal fun PhoneMessageSheet(item: NotifItem, onDismiss: () -> Unit) {
         },
         text = {
             Column(
-                modifier = Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 470.dp).verticalScroll(scroll),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 lines.forEach { l ->
@@ -445,7 +450,8 @@ internal fun PhonePairingDialog(onDismiss: () -> Unit) {
                         color = DashColors.TextPrimary, style = MaterialTheme.typography.titleMedium)
                 }
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                // Scrolls: on a short or upright screen the code and the waiting line fell off the bottom.
+                Row(Modifier.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     // The download code is only for a first install: smaller, and labelled so it
                     // isn't taken for the pairing code (the companion app says so if it is).
                     Column(Modifier.weight(0.8f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -456,6 +462,16 @@ internal fun PhonePairingDialog(onDismiss: () -> Unit) {
                     Column(Modifier.weight(1.2f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(stringResource(pairStep2(carrier)), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
                         Text(stringResource(R.string.phone_pair_step3), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+                        // For a phone whose camera can't read the QR (issue: water-damaged camera).
+                        // Above the QR so it stays on screen when the dialog is short.
+                        current.code?.let { code ->
+                            QrCaption(stringResource(R.string.phone_pair_typed), primary = false)
+                            Text(
+                                code, color = DashColors.TextPrimary, fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                         QrCode(current.toUri(), Modifier.fillMaxWidth())
                         QrCaption(stringResource(R.string.phone_pair_qr_pair), primary = true)
                         Row(verticalAlignment = Alignment.CenterVertically) {

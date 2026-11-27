@@ -32,8 +32,6 @@ internal enum class CarMarkerMode {
 internal data class MapOptions(
     /** Touches on the map: drag, pinch and turn it by hand (off, the camera keeps the car). */
     val gestures: Boolean = true,
-    /** The compass over the map, turning with it. */
-    val compass: Boolean = true,
     /** TomTom's traffic on the map: the flow's colours and the incidents ([MapTraffic]). */
     val traffic: Boolean = false,
     /** The basemap's own light or dark, or the theme's (the default, which is what the map did before). */
@@ -50,7 +48,6 @@ internal data class MapOptions(
 internal object MapOptionsStore {
     private const val PREFS = "map_options"
     private const val KEY_GESTURES = "gestures"
-    private const val KEY_COMPASS = "compass"
     private const val KEY_TRAFFIC = "traffic"
     private const val KEY_THEME = "theme"
     private const val KEY_ALTERNATIVES = "alternatives"
@@ -71,7 +68,6 @@ internal object MapOptionsStore {
         val carMarkerMode = CarMarkerMode.entries.firstOrNull { it.name == p.getString(KEY_CAR_MARKER_MODE, d.carMarkerMode.name) } ?: d.carMarkerMode
         _current.value = MapOptions(
             gestures = p.getBoolean(KEY_GESTURES, d.gestures),
-            compass = p.getBoolean(KEY_COMPASS, d.compass),
             traffic = p.getBoolean(KEY_TRAFFIC, d.traffic),
             theme = theme,
             alternatives = p.getBoolean(KEY_ALTERNATIVES, d.alternatives),
@@ -82,7 +78,6 @@ internal object MapOptionsStore {
     fun save(context: Context, options: MapOptions) {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
             .putBoolean(KEY_GESTURES, options.gestures)
-            .putBoolean(KEY_COMPASS, options.compass)
             .putBoolean(KEY_TRAFFIC, options.traffic)
             .putString(KEY_THEME, options.theme.name)
             .putBoolean(KEY_ALTERNATIVES, options.alternatives)

@@ -30,7 +30,7 @@ import org.maplibre.android.maps.MapLibreMap
 /**
  * The round button that takes [map]'s camera back to the car, shown only while
  * the camera is away from it. Only the arrow, no label (#22): it sits on the map
- * like [MapCompass] and must not hide it. The text survives as the icon's
+ * above the map controls. The text survives as the icon's
  * description, so a screen reader still says what it does.
  */
 @Composable

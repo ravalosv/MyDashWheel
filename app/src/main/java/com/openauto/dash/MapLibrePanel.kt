@@ -80,6 +80,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
@@ -100,7 +103,10 @@ import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression
+import org.maplibre.android.style.layers.BackgroundLayer
 import org.maplibre.android.style.layers.FillExtrusionLayer
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.sources.VectorSource
 import org.maplibre.geojson.Point
@@ -406,10 +412,13 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
     MapServers.load(context)
     val servers by MapServers.current.collectAsState()
     val styleUrl = if (lightMap) servers.styleLight else servers.styleDark
-    LaunchedEffect(mapRef, styleUrl) {
+    // Experimental (Settings, Lab): the dark map as a city at dusk.
+    val dusk = Experiments.active() && !lightMap
+    LaunchedEffect(mapRef, styleUrl, dusk) {
         val map = mapRef ?: return@LaunchedEffect
         map.setStyle(Style.Builder().fromUri(styleUrl)) { style ->
             add3dBuildings(style, lightMap)
+            if (dusk) duskCity(style)
             if (navRoute == null) {
                 // MINE: #25 the alternative tapped on the map becomes the one to follow.
                 navRoute = NavigationMapRoute(mapView, map).also { line ->
@@ -454,7 +463,17 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
     // when it starts or changes (a new route after leaving it), with its
     // travelled part and the next turn's arrow; gone when it ends.
     val guidance by InAppNav.guidance.collectAsState()
-    val guidedRoute = guidance?.route
+    // Under the dashboard, Maps' or Waze's guidance shows too: the route worked out
+    // to its destination ([ShadowRoute]). Not on the map tile, where a route is being picked.
+    val shadow by ShadowRoute.drawn.collectAsState()
+    if (wallpaper) DisposableEffect(Unit) {
+        ShadowRoute.mapsShown.update { it + 1 }
+        onDispose { ShadowRoute.mapsShown.update { it - 1 } }
+    }
+    val guidedRoute = guidance?.route ?: shadow.takeIf { wallpaper }
+    // The same line for the car's arrow to stay on ([shownFix]).
+    val guidedLine = remember(guidedRoute) { guidedRoute?.geometry?.let { g -> runCatching { RouteProgress(Polyline.decode(g, 6)) }.getOrNull() } }
+    val guidedLineNow = rememberUpdatedState(guidedLine)
     val navigation by InAppNav.navigation.collectAsState()
     var wasGuiding by remember { mutableStateOf(false) }
     LaunchedEffect(navRoute, guidedRoute) {
@@ -475,8 +494,8 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
         if (line != null && nav != null) runCatching { line.addProgressChangeListener(nav) }
         onDispose { if (line != null && nav != null) runCatching { line.removeProgressChangeListener(nav) } }
     }
-    // MINE: #13 the destination handed to Maps or Waze, drawn on this map too (tile and Canvas wallpaper).
-    com.openauto.dash.mine.HandedOffRouteOnMap(mapRef, navRoute)
+    // MINE: #13 keep the custom handoff route on the interactive map; ShadowRoute owns the wallpaper.
+    if (!wallpaper) com.openauto.dash.mine.HandedOffRouteOnMap(mapRef, navRoute)
 
     // Location puck: enabled once the style is up, and again if the permission
     // is granted later from the runtime prompt.
@@ -484,15 +503,16 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
         if (!hasLocation || !styleReady) return@LaunchedEffect
         val map = mapRef ?: return@LaunchedEffect
         map.getStyle { style ->
+            com.openauto.dash.mine.MapOptionsStore.load(context)
             val mapOptions = com.openauto.dash.mine.MapOptionsStore.current.value
-            val carMarkerMode = mapOptions.carMarkerMode
-            val isCompassMode = kotlinx.coroutines.flow.MutableStateFlow(false)
+            val directionState = kotlinx.coroutines.flow.MutableStateFlow(false)
             enableLocation(
                 map, style, context, scope,
                 if (wallpaper) mapView else null,
+                { guidedLineNow.value },
                 { stillNow },
-                carMarkerMode,
-                kotlinx.coroutines.flow.MutableStateFlow(false)
+                mapOptions.carMarkerMode,
+                directionState
             )
             // MINE: #16 inside the callback: this style is the loaded one, the only that takes new layers.
             com.openauto.dash.mine.MapLook.watch(context, scope, map, if (wallpaper) mapView else null, style)
@@ -502,17 +522,15 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
     Box(modifier = modifier.fillMaxSize()) {
         // A layer of its own: each map frame re-records only this view, not the page over it.
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer())
-        // MINE: #16 our compass over the widget's map; the library's only shows once the map is turned.
-        if (!wallpaper) com.openauto.dash.mine.MapCompass(Modifier.align(Alignment.BottomEnd).padding(10.dp), diameter = 36.dp)
-        // MINE: #17 back to the car once the camera has been moved away from it, just above the compass.
+        // MINE: #17 back to the car once the camera has been moved away from it.
         if (!wallpaper) com.openauto.dash.mine.MapCenterButton(
             mapRef,
-            Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 54.dp)
+            Modifier.align(Alignment.BottomEnd).padding(10.dp)
         )
         // MINE: #23 the whole route on the screen, while there is one, above «Centrar».
         if (!wallpaper) com.openauto.dash.mine.MapRouteOverviewButton(
             mapRef,
-            Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 104.dp)
+            Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 60.dp)
         )
         // The search and route panels belong to the map tile, not to a wallpaper.
         if (!wallpaper) {
@@ -784,12 +802,14 @@ private fun enableLocation(
     scope: kotlinx.coroutines.CoroutineScope,
     /** Set when the map is a wallpaper: the camera sits lower and the car low on it. */
     wallpaper: MapView? = null,
+    /** The route being followed, if any: the arrow stays on its line. */
+    route: () -> RouteProgress? = { null },
     /** Whether the car stands still: a fix that only wanders a few metres then is not worth a camera move. */
     still: () -> Boolean = { false },
     /** Car marker mode from settings: SIMPLE, COMPASS, or AUTO. */
     carMarkerMode: com.openauto.dash.mine.CarMarkerMode = com.openauto.dash.mine.CarMarkerMode.AUTO,
-    /** Mutable state for AUTO mode to switch between NORMAL/COMPASS dynamically. */
-    isCompassMode: kotlinx.coroutines.flow.MutableStateFlow<Boolean>? = null
+    /** Mutable state for AUTO mode to switch between NORMAL/GPS dynamically. */
+    isDirectionalMode: kotlinx.coroutines.flow.MutableStateFlow<Boolean>? = null
 ) {
     if (!hasLocationPerm(context)) return
     val lc = map.locationComponent
@@ -818,7 +838,7 @@ private fun enableLocation(
                     val l = last
                     if (l != null && still() && loc.distanceTo(l) < STILL_WANDER_M) return@collect
                     last = loc
-                    runCatching { lc.forceLocationUpdate(loc) }
+                    runCatching { lc.forceLocationUpdate(shownFix(loc, route(), LocationFeed.headingDeg.value)) }
                     // The first fix: tracking was turned on below with nowhere to fly to
                     // yet, so the camera only followed from where the style left it (the
                     // whole world). Now there is a car to close in on, however long the
@@ -842,16 +862,16 @@ private fun enableLocation(
             com.openauto.dash.mine.MapRecentering.watch(map, lc) { followVehicle(lc, wallpaper, null) }
         }
         lc.isLocationComponentEnabled = true
-        // Initial render mode based on car marker mode
+        // Keep the driver's marker choice while using upstream's GPS direction.
         val initialMode = when (carMarkerMode) {
             com.openauto.dash.mine.CarMarkerMode.SIMPLE -> RenderMode.NORMAL
-            com.openauto.dash.mine.CarMarkerMode.COMPASS -> RenderMode.COMPASS
+            com.openauto.dash.mine.CarMarkerMode.COMPASS -> RenderMode.GPS
             com.openauto.dash.mine.CarMarkerMode.AUTO -> RenderMode.NORMAL
         }
         lc.renderMode = initialMode
-        // MINE: #35 AUTO mode - observe heading reliability and switch render mode dynamically
+        // MINE: #35 AUTO mode - use upstream GPS direction only when the heading is reliable.
         if (carMarkerMode == com.openauto.dash.mine.CarMarkerMode.AUTO) {
-            val compassState = isCompassMode ?: kotlinx.coroutines.flow.MutableStateFlow(false)
+            val directionState = isDirectionalMode ?: kotlinx.coroutines.flow.MutableStateFlow(false)
             scope.launch {
                 LocationFeed.headingDeg.collect { heading ->
                     val loc = LocationFeed.location.value
@@ -860,11 +880,11 @@ private fun enableLocation(
                         loc.speed > 1.39f && // ~5 km/h
                         loc.hasBearing() &&
                         (loc.hasAccuracy() && loc.accuracy < 30f || !loc.hasAccuracy())
-                    if (isReliable && !compassState.value) {
-                        compassState.value = true
-                        lc.renderMode = RenderMode.COMPASS
-                    } else if (!isReliable && compassState.value) {
-                        compassState.value = false
+                    if (isReliable && !directionState.value) {
+                        directionState.value = true
+                        lc.renderMode = RenderMode.GPS
+                    } else if (!isReliable && directionState.value) {
+                        directionState.value = false
                         lc.renderMode = RenderMode.NORMAL
                     }
                 }
@@ -877,6 +897,25 @@ private fun enableLocation(
         followVehicle(lc, wallpaper, userZooms[map])
     }
 }
+
+/**
+ * Where the arrow is drawn for [loc], as on the second screen's map: on the
+ * [route]'s line with the road's heading while the car follows it (a fix
+ * wanders 5 to 20 m off the road); else where the GPS says, facing the way
+ * the car last drove ([parkedHeading]) when it is too slow for the GPS to tell.
+ */
+private fun shownFix(loc: android.location.Location, route: RouteProgress?, parkedHeading: Float?): android.location.Location {
+    val driving = loc.hasBearing() && loc.speed > 1f
+    val on = route?.snap(loc.latitude, loc.longitude, loc.bearing.takeIf { driving })
+    if (on == null && (driving || parkedHeading == null)) return loc
+    return android.location.Location(loc).apply {
+        if (on != null) { latitude = on.lat; longitude = on.lon }
+        bearing = on?.headingDeg ?: parkedHeading!!
+    }
+}
+
+/** Seconds of free panning before the camera snaps back to the vehicle. */
+private const val TRACKING_RESUME_MS = 10_000L
 
 /** A fix this close to the last one shown, with the car standing still, is GPS wander: the map keeps the last. */
 private const val STILL_WANDER_M = 3f
@@ -946,6 +985,54 @@ private fun add3dBuildings(style: Style, light: Boolean) {
         }
         style.addLayer(layer)
     }
+}
+
+/**
+ * Experimental (issue 177): the dark map as a city at dusk. Deep blue ground
+ * and water, the big roads in sodium light, the buildings blue and paler the
+ * taller they stand, shaded down their sides. Only colours of layers the
+ * style already has (OpenMapTiles' source layers), so a style of the
+ * driver's own with other layers is left as it is.
+ */
+private fun duskCity(style: Style) {
+    fun c(hex: String) = Expression.color(android.graphics.Color.parseColor(hex))
+    runCatching {
+        for (layer in style.layers) when (layer) {
+            is BackgroundLayer -> layer.setProperties(PropertyFactory.backgroundColor(c("#070B16")))
+            is FillLayer -> when (layer.sourceLayer) {
+                "water" -> layer.setProperties(PropertyFactory.fillColor(c("#0B2A4D")))
+                "park", "landcover", "landuse" -> layer.setProperties(PropertyFactory.fillColor(c("#0B1A20")))
+            }
+            is LineLayer -> when (layer.sourceLayer) {
+                "waterway" -> layer.setProperties(PropertyFactory.lineColor(c("#0B2A4D")))
+                "transportation" -> {
+                    layer.setProperties(
+                        PropertyFactory.lineColor(
+                            Expression.match(
+                                Expression.get("class"), c("#33405E"),
+                                Expression.stop("motorway", c("#E0A35A")),
+                                Expression.stop("trunk", c("#D49A5A")),
+                                Expression.stop("primary", c("#B58A5E")),
+                                Expression.stop("secondary", c("#6F7FA6"))
+                            )
+                        )
+                    )
+                    // A tunnel shows as the road under the ground: fainter than the road in the open.
+                    if ("tunnel" in layer.id) layer.setProperties(PropertyFactory.lineOpacity(0.45f))
+                }
+            }
+            is FillExtrusionLayer -> if (layer.id == "3d-buildings") layer.setProperties(
+                PropertyFactory.fillExtrusionColor(
+                    Expression.interpolate(
+                        Expression.linear(), Expression.toNumber(Expression.coalesce(Expression.get("render_height"), Expression.literal(0))),
+                        Expression.stop(0, c("#1B2540")), Expression.stop(40, c("#2E3F6E")), Expression.stop(150, c("#5A6FB5"))
+                    )
+                ),
+                PropertyFactory.fillExtrusionVerticalGradient(true),
+                PropertyFactory.fillExtrusionOpacity(0.95f)
+            )
+        }
+    }.onFailure { Log.w("MapLibrePanel", "dusk look not applied: ${it.message}") }
 }
 
 private fun hasLocationPerm(context: Context): Boolean =

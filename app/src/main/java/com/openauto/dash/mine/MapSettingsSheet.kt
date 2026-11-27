@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AltRoute
 import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Swipe
 import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material3.HorizontalDivider
@@ -84,12 +83,6 @@ internal fun MapSettingsSheet(onDismiss: () -> Unit) {
             stringResource(R.string.mine_map_gestures_detail),
             options.gestures
         ) { keep(options.copy(gestures = it)) }
-        SettingsToggle(
-            Icons.Filled.Explore,
-            stringResource(R.string.mine_map_compass),
-            stringResource(R.string.mine_map_compass_detail),
-            options.compass
-        ) { keep(options.copy(compass = it)) }
         ThemeRow(options.theme) { keep(options.copy(theme = it)) }
 
         SettingsSection(stringResource(R.string.mine_map_styles))
