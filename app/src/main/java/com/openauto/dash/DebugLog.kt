@@ -33,6 +33,8 @@ object DebugLog {
     private const val SNAP_DIR = "log_snapshots"
     private const val KEEP_BYTES = 100_000
     private const val KEEP_SNAPSHOTS = 4
+    /** The longest the driver's description of a problem is listened to. */
+    private const val VOICE_MAX_MS = 20_000L
 
     /** The newest part of the event log that goes in a report, leaving room in it for the summary. */
     private const val REPORT_EVENTS_CHARS = 40_000
@@ -164,6 +166,7 @@ object DebugLog {
             appendLine("Home: Android $home, unit's own ${sh("getprop persist.sys.qf.launcher").ifBlank { "-" }}")
             // Whether the Maps dock layouts are offered ([DockSupport]).
             appendLine("App windows: ${DockSupport.describe(context)}")
+            appendLine("Reverse view: ${ReverseView.describe()}")
             appendLine("Encryption: ${sh(ENCRYPTION).ifBlank { "-" }}")
             appendLine("Launcher settings:")
             appendLine(sh(LAUNCHER_SETTINGS).ifBlank { "-" })
@@ -204,10 +207,59 @@ object DebugLog {
      * a USB stick or read with a file manager; the file's name, or null when
      * it could not be written.
      */
-    suspend fun saveOnUnit(context: Context): String? {
-        val text = report(context)
-        return withContext(Dispatchers.IO) {
-            val name = "Unit-log-${SimpleDateFormat("yyyy-MM-dd-HH-mm", Locale.US).format(Date())}.txt"
+    suspend fun saveOnUnit(context: Context): String? =
+        saveInDownloads(context, "Unit-log-${SimpleDateFormat("yyyy-MM-dd-HH-mm", Locale.US).format(Date())}.txt", "text/plain", report(context).toByteArray())
+
+    /**
+     * The driver saw something go wrong: the moment is marked in the event log, then
+     * the report, the display's own answer ([DisplayLink.askReport]) and pictures of
+     * the unit's screen, the second screen as streamed and the Pi's own drawing go in
+     * Download, Dashwheel under one name. The report's name, or null when it could not be written.
+     */
+    suspend fun reportProblem(context: Context, onListening: () -> Unit = {}): String? {
+        val stamp = SimpleDateFormat("yyyy-MM-dd-HH-mm-ss", Locale.US).format(Date())
+        val base = "Problem-$stamp"
+        withContext(Dispatchers.IO) { noteNow(context, "Driver reported a problem here: $base") }
+        // Taken first: the screens as the driver saw them, before anything else moves.
+        if (!Edition.play) {
+            val dir = "/sdcard/${android.os.Environment.DIRECTORY_DOWNLOADS}/Dashwheel"
+            val second = SecondScreenController.streamDisplayId?.let { "; screencap -d $it -p $dir/$base-screen2.png" }.orEmpty()
+            runCatching { DockShell.shell(context, "mkdir -p $dir; screencap -p $dir/$base-unit.png$second") }
+        }
+        val said = driverSays(context, base, onListening)
+        val pi = DisplayLink.askReport()
+        pi?.jpegBase64?.takeIf { it.isNotEmpty() }?.let {
+            runCatching { java.util.Base64.getDecoder().decode(it) }.getOrNull()?.let { jpeg -> saveInDownloads(context, "$base-pi.jpg", "image/jpeg", jpeg) }
+        }
+        val piText = pi?.text ?: if (DisplayLink.state.value is DisplayLinkState.Connected) "no answer (its card may be older than this app)" else "not linked"
+        return saveInDownloads(context, "$base.txt", "text/plain", (fenced("Driver said", said) + fenced("Second screen (the Pi)", piText) + report(context)).toByteArray()) // MINE: #52 local reports only
+    }
+
+    /**
+     * What is wrong, in the driver's words: up to [VOICE_MAX_MS] recorded, kept as
+     * [base]-voice.aac on the unit without remote transcription. // MINE: #52
+     */
+    private suspend fun driverSays(context: Context, base: String, onListening: () -> Unit): String {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            return "nothing: the microphone is not allowed"
+        }
+        val recorder = QuestionRecorder(context, "problem.aac")
+        // shortcut: music keeps playing under the recording (no audio focus taken), take focus as AskMechanic does if it drowns the voice.
+        val audio = runCatching {
+            withContext(Dispatchers.IO) { recorder.start() }
+            withContext(Dispatchers.Main) { onListening() }
+            val detector = SilenceDetector(quietMs = 2_000, waitMs = 8_000, maxMs = VOICE_MAX_MS)
+            while (detector.feed(recorder.amplitude(), SystemClock.elapsedRealtime()) == SilenceDetector.Verdict.LISTEN) delay(100)
+            withContext(Dispatchers.IO) { recorder.stop() }
+        }.getOrElse { recorder.release(); null } ?: return "nothing (no recording)"
+        val saved = saveInDownloads(context, "$base-voice.aac", "audio/aac", audio) // MINE: #52
+        if (saved == null) Log.w(TAG, "can't save problem report audio") // MINE: #52
+        return saved?.let { "see $it (stored locally)" } ?: "audio could not be saved" // MINE: #52
+    }
+
+    /** One file in Download, Dashwheel; its name, or null when it could not be written. */
+    private suspend fun saveInDownloads(context: Context, name: String, mime: String, bytes: ByteArray): String? =
+        withContext(Dispatchers.IO) {
             runCatching {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
                     // Android 9 has no MediaStore.Downloads: the file goes straight into
@@ -215,21 +267,20 @@ object DebugLog {
                     @Suppress("DEPRECATION")
                     val dir = File(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS), "Dashwheel")
                     if (!dir.isDirectory && !dir.mkdirs()) error("no folder")
-                    File(dir, name).writeText(text)
+                    File(dir, name).writeBytes(bytes)
                     return@runCatching name
                 }
                 val values = android.content.ContentValues().apply {
                     put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, name)
-                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
                     put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "${android.os.Environment.DIRECTORY_DOWNLOADS}/Dashwheel")
                 }
                 val resolver = context.contentResolver
                 val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("no file")
-                resolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) } ?: error("not writable")
+                resolver.openOutputStream(uri)?.use { it.write(bytes) } ?: error("not writable")
                 name
             }.getOrNull()
         }
-    }
 
     private fun stamp() = SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date())
 }

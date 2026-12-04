@@ -1,6 +1,7 @@
 package com.openauto.dash
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.maplibre.geojson.Point
+import com.openauto.dash.mine.PlaceRefresh // MINE: #52
 
 /** How long the drive to home and to work takes from here, read again every few minutes while the tile shows. */
 private const val REFRESH_MS = 5 * 60_000L
@@ -67,14 +69,18 @@ internal fun HomeWorkCard(modifier: Modifier = Modifier) {
     var minutes by remember { mutableStateOf<Map<String, Int?>>(emptyMap()) }
     // Not on a page off screen: two router requests every five minutes per composed copy otherwise.
     val active = LocalPageActive.current
+    val asked = remember { PlaceRefresh() } // MINE: #52
     LaunchedEffect(shownSpots, hasFix, active) {
         if (!active) return@LaunchedEffect
         while (true) {
+            val wait = asked.waitMillis(shownSpots, SystemClock.elapsedRealtime(), REFRESH_MS) // MINE: #52
+            if (wait > 0) delay(wait) // MINE: #52
             val loc = LocationFeed.location.value
             if (loc != null) {
                 minutes = shown.associate { place ->
                     place.id to minutesTo(context, loc.latitude, loc.longitude, place.asPlace())
                 }
+                asked.record(shownSpots, SystemClock.elapsedRealtime()) // MINE: #52
             }
             delay(REFRESH_MS)
         }

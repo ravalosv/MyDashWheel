@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bluetooth
 import androidx.compose.material.icons.filled.BrightnessAuto
+import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.DesktopAccessDisabled
 import androidx.compose.material.icons.filled.DoNotDisturbOn
 import androidx.compose.material.icons.filled.SignalCellularAlt
@@ -28,7 +29,9 @@ internal enum class QuickSwitch(val key: String, val icon: ImageVector, @StringR
     WIFI("wifi", Icons.Filled.Wifi, R.string.apps_radio_wifi, R.string.widgets_switch_wifi_detail),
     BLUETOOTH("bluetooth", Icons.Filled.Bluetooth, R.string.apps_radio_bluetooth, R.string.widgets_switch_bluetooth_detail),
     MOBILE_DATA("mobile_data", Icons.Filled.SignalCellularAlt, R.string.widgets_switch_mobile_data, R.string.widgets_switch_mobile_data_detail),
-    SCREEN_OFF("screen_off", Icons.Filled.DesktopAccessDisabled, R.string.widgets_switch_screen_off, R.string.widgets_switch_screen_off_detail);
+    SCREEN_OFF("screen_off", Icons.Filled.DesktopAccessDisabled, R.string.widgets_switch_screen_off, R.string.widgets_switch_screen_off_detail),
+    // A tap marks the moment something went wrong and saves the unit's log then, for whoever looks into it.
+    REPORT("report", Icons.Filled.BugReport, R.string.widgets_switch_report, R.string.widgets_switch_report_detail);
 
     companion object {
         fun ofKey(key: String): QuickSwitch? = entries.firstOrNull { it.key == key }
@@ -39,6 +42,7 @@ internal enum class QuickSwitch(val key: String, val icon: ImageVector, @StringR
 internal object QuickSwitchStore {
     private const val PREFS = "quick_switches"
     private const val KEY_CHOSEN = "chosen"
+    private const val KEY_QUIET_ADDED = "quiet_added"
 
     /** What the tile always showed before it could be chosen, and Quiet, which the bar's menu always had. */
     val DEFAULT: Set<QuickSwitch> = setOf(QuickSwitch.QUIET, QuickSwitch.MUTE, QuickSwitch.LOOK, QuickSwitch.DND, QuickSwitch.WIFI, QuickSwitch.BLUETOOTH)
@@ -81,8 +85,19 @@ internal object QuickSwitchStore {
     fun load(context: Context) {
         if (loaded) return
         loaded = true
-        _chosen.value = parse(context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_CHOSEN, null))
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val quietAdded = prefs.getBoolean(KEY_QUIET_ADDED, false)
+        _chosen.value = withQuietOnce(parse(prefs.getString(KEY_CHOSEN, null)), quietAdded)
+        // Noted even with nothing saved: a Quiet the driver takes out later must stay out.
+        if (!quietAdded) prefs.edit().putBoolean(KEY_QUIET_ADDED, true).putString(KEY_CHOSEN, encode(_chosen.value)).apply()
     }
+
+    /**
+     * A list chosen before Quiet was a switch gets it, once: the bar's menu always had Quiet,
+     * and it would have left the menu of every driver who had picked their switches.
+     */
+    internal fun withQuietOnce(chosen: Set<QuickSwitch>, alreadyAdded: Boolean): Set<QuickSwitch> =
+        if (alreadyAdded) chosen else chosen + QuickSwitch.QUIET
 
     fun set(context: Context, switch: QuickSwitch, on: Boolean) {
         load(context)

@@ -10,6 +10,10 @@
 > customizations for my own head unit. It is not maintained as a project and I cannot offer support
 > for it.
 >
+> **Problem reports in this fork stay on the unit.** The report may contain screen captures,
+> audio and logs in `Download/Dashwheel`. Audio is not transcribed remotely, and reports are
+> not automatically sent to GitHub or used to create fixes.
+>
 > **Looking for Dashwheel? Go to the original repository:**
 > **[github.com/deviloufr-ai/Dashwheel](https://github.com/deviloufr-ai/Dashwheel)**
 >

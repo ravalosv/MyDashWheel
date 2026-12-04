@@ -33,12 +33,16 @@ internal object SetupBackup {
         "display_link", "docked_nav_bar", "widget_host",
         // How this unit's floating home screen was dealt with (StuckSplit).
         "floating_home",
+        // What was found out about this unit, wrong on another one: the firmware family forced on it,
+        // whether it floats windows and opens apps in tiles, its ADB accepted, its failed starts and
+        // crash offers, its touch keys' own functions.
+        "unit_platform", "dock_support", "embedded_app", "dock_shell", "safe_mode", "crash_reports", "bezel_takeover",
         // The service keys (Tankerkönig…): secrets, like the Gemini key below; a USB stick is no place for them.
         "api_keys"
     )
 
-    /** Keys left out of a file that is otherwise saved: the Gemini key is a secret. */
-    private val SKIP_KEYS = mapOf("ai_prefs" to setOf("api_key", "key_from_code"))
+    /** Keys left out of a file that is otherwise saved: the AI keys (Gemini, Claude, OpenAI-compatible) are secrets. */
+    private val SKIP_KEYS = mapOf("ai_prefs" to setOf("api_key", "key_from_code", "claude_key", "openai_key", "github_token"))
 
     /** Every preference file of the app, by name, as it is now. */
     private fun readAll(context: Context): Map<String, Map<String, Any?>> {

@@ -1190,6 +1190,20 @@ internal object EmbeddedApp {
     fun keptInside(here: Set<String>, other: Set<String>, windows: Set<String>): Set<String> =
         here + (other - windows)
 
+    /** A display with no tile to draw on is looked at this often ([restsHidden]). */
+    private const val REST_CHECK_MS = 5_000L
+
+    /**
+     * Whether an app no tile shows loses its picture, so that Android stops it drawing: parked on the K706,
+     * YouTube Music paused on a page off screen took half a core and a third of the screen composition
+     * (2026-11-30). Never while it [playing] (music must go on with its tile off screen, and Android stops
+     * an app whose display is off), never a navigation app (Google Maps wakes black, and guidance goes on),
+     * never while its picture is [copied] to the second screen. The driver's own [mapApp] (Canvas's map,
+     * any navigation app) is a navigation app like the two known ones.
+     */
+    fun restsHidden(packageName: String, playing: Boolean, copied: Boolean, mapApp: String? = null): Boolean =
+        !playing && !copied && packageName !in NavDirections.PACKAGES && packageName != mapApp
+
     /** Closes the displays of the apps not in [keep]; each app closes with its display. */
     fun releaseUnless(keep: Set<String>) {
         val gone = hosts.keys - keep
@@ -1275,6 +1289,39 @@ internal object EmbeddedApp {
          */
         private var spareTexture: SurfaceTexture? = null
         private var spare: Surface? = null
+
+        /** While no tile shows the app: gives or takes its picture as [restsHidden] says. */
+        private var resting: Job? = null
+
+        /** Playing or about to; true when it can't be known (no notification access): the app then keeps its picture. */
+        private fun playing(): Boolean = runCatching {
+            context.getSystemService(android.media.session.MediaSessionManager::class.java)
+                .getActiveSessions(android.content.ComponentName(context, MediaNotificationListenerService::class.java))
+                .any { c ->
+                    c.packageName == packageName && c.playbackState?.state.let {
+                        it == android.media.session.PlaybackState.STATE_PLAYING || it == android.media.session.PlaybackState.STATE_BUFFERING
+                    }
+                }
+        }.getOrDefault(true)
+
+        // shortcut: playing is looked at every REST_CHECK_MS, so music started on a resting app gets its
+        // picture back up to 5 s later; listen to the session instead if an app proves to need its screen to start.
+        private fun restWhileHidden() {
+            // A released host is still told of its tiles leaving (a card closing after its animation): no loop for it.
+            if (retired || resting?.isActive == true) return
+            resting = mainScope.launch {
+                while (true) {
+                    delay(REST_CHECK_MS)
+                    // No display (never made, or released): nothing to rest. The next tile to hide starts the loop again.
+                    val vd = display ?: return@launch
+                    if (retired) return@launch
+                    if (shownSurface != null) return@launch
+                    val rest = restsHidden(packageName, playing(), relay != null, CanvasTabs.mapApp.value)
+                    if (rest && vd.surface != null) vd.surface = null
+                    else if (!rest && vd.surface == null) vd.surface = idlePicture(shownWidth, shownHeight)
+                }
+            }
+        }
 
         /**
          * Draws the app's frames on its tile and on copies of it (the second
@@ -1408,8 +1455,10 @@ internal object EmbeddedApp {
                 shownOn = null
                 shownSurface = null
                 display?.let { it.surface = idlePicture(shownWidth, shownHeight) }
+                restWhileHidden()
                 return
             }
+            resting?.cancel()
             if (next == shownOn && surface === shownSurface &&
                 t.width == shownWidth && t.height == shownHeight && t.dpi == shownDpi
             ) return
@@ -1628,6 +1677,7 @@ internal object EmbeddedApp {
 
         fun release() {
             settling?.cancel()
+            resting?.cancel()
             tiles.clear()
             shownOn = null
             shownSurface = null
@@ -1693,7 +1743,9 @@ internal object EmbeddedApp {
                 val live = found.filterNot { it.empty }
                 val onTile = live.isNotEmpty() && live.all { it.displayId == id && it.visible }
                 val now = SystemClock.elapsedRealtime()
-                val mayReopen = now - startedAt > FRESH_MS && (reopenedAt == 0L || now - reopenedAt > REOPEN_EVERY_MS)
+                // Waze about to be restarted for the wake-up is not closed here first: twice in ten seconds.
+                val mayReopen = now - startedAt > FRESH_MS && (reopenedAt == 0L || now - reopenedAt > REOPEN_EVERY_MS) &&
+                    !WazeWake.restartComing(packageName)
                 // Its stacks listed, its process gone: not running either. Not asked
                 // of an app just started, so one pidof wrong about it can't close it again and again.
                 val gone = live.isNotEmpty() && !(onTile && !black) && now - startedAt > FRESH_MS && processGone()
@@ -1750,7 +1802,7 @@ internal object EmbeddedApp {
             if (display !== vd || blankAndStill() != true) return
             val now = SystemClock.elapsedRealtime()
             if (reopenedAt != 0L && now - reopenedAt < REOPEN_EVERY_MS) return
-            if (settling?.isActive == true) return
+            if (settling?.isActive == true || WazeWake.restartComing(packageName)) return
             Log.w(TAG, "$packageName still blank on its tile: opened afresh")
             settling = scope.launch {
                 reopen(vd)
@@ -1944,6 +1996,8 @@ internal object EmbeddedApp {
         private suspend fun shell(cmd: String, what: String) {
             val out = runGuarded { DockShell.shell(context, cmd) }.getOrElse { "failed: ${it.message}" }
             Log.i(TAG, "$what: ${out.trim()}")
+            // An app closed under the driver is kept in the event log: logcat had dropped it by the time a log was sent.
+            if (cmd.startsWith("am force-stop")) DebugLog.note(context, what)
         }
 
         private suspend fun start(vd: TileDisplay) {

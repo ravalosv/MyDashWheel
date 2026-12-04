@@ -66,7 +66,7 @@ internal fun CarSettingsDialog(onDismiss: () -> Unit) {
     // (worked, message) from the last fetch.
     var result by remember { mutableStateOf<Pair<Boolean, String>?>(null) }
     // Without a Gemini key the fetch can only fail: a line says where the key goes instead of the button.
-    val hasAiKey = remember { AiSettings.load(context).apiKey.isNotBlank() }
+    val hasAiKey = remember { AiSettings.load(context).textReady }
 
     fun replace(p: CarProfile) {
         draft = p
@@ -82,9 +82,16 @@ internal fun CarSettingsDialog(onDismiss: () -> Unit) {
     val stored by CarProfileStore.profile.collectAsState()
     LaunchedEffect(stored.plate, stored.vin, stored.firstRegistration, stored.registrationEnergy, stored.euro) {
         if (stored.registration() != draft.registration()) {
+            // With what the certificate filled in beside them (CarProfile.withRegistration): the fuel it
+            // reads, and the make, model, year, power and name where none were typed. Leaving saved the
+            // draft's blanks back over those.
             draft = draft.copy(
                 plate = stored.plate, vin = stored.vin, firstRegistration = stored.firstRegistration,
-                registrationEnergy = stored.registrationEnergy, euro = stored.euro
+                registrationEnergy = stored.registrationEnergy, euro = stored.euro,
+                fuel = stored.fuel,
+                make = draft.make.ifBlank { stored.make }, model = draft.model.ifBlank { stored.model },
+                year = draft.year ?: stored.year, powerHp = draft.powerHp ?: stored.powerHp,
+                name = draft.name.ifBlank { stored.name }
             )
             version++
         }

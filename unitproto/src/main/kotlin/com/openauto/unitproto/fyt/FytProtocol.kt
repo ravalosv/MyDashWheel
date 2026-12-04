@@ -61,6 +61,21 @@ object FytProtocol {
     const val PROP_CARLINK_TYPE = "sys.carlink.type"
     const val CARLINK_TAKE_KEYS = "2"
 
+    /**
+     * CarPlay is running through the firmware's phone-link app (`com.syu.carlink`, read from the 2026 UIS8581A build):
+     * it writes [type] 1 at every step of a session and 0 when it ends, and [cpMedia] is true while CarPlay plays
+     * music, also once another app wrote the type over. Android Auto writes 2, the value we take the keys with: not told apart.
+     */
+    const val PROP_CARPLAY_MEDIA = "sys.carlink.7731_cp_media"
+    fun carPlayRunning(type: String?, cpMedia: String?): Boolean = type == "1" || cpMedia == "true"
+
+    /**
+     * The Android media keys the firmware passes on to its phone-link app when they are sent to module MAIN as
+     * command [FytMain.U_KEY] with ints[0] the key: play/pause, next, previous, play, pause. Tried on a 2026
+     * UIS8581A with wireless CarPlay (#148); the key comes back as a [FytMain.U_KEY] update.
+     */
+    val CARLINK_MEDIA_KEYS = setOf(85, 87, 88, 126, 127)
+
     /** The firmware's own apps, for package visibility and the report. */
     val PACKAGES = setOf(PACKAGE, "com.syu.canbus", "com.syu.carlink", "com.syu.air", "com.syu.bt", "com.syu.radio", "com.android.launcher4", "com.android.launcher6")
 }
@@ -105,6 +120,13 @@ object FytMain {
     /** A steering wheel or panel key: ints[0] is the key code (open-headunit); 576 is the voice key there. */
     const val U_KEY = 133
     const val KEY_VOICE = 576
+
+    /**
+     * The range the Signal Finder's sniffer subscribes to while it is open. Seen on a Hiworld Ford Focus
+     * (issue 181): 12 reverse, 18..21 rear parking sensors, 151 doors.
+     * shortcut: the top of the range is a guess, raise it when a report shows a main code above it.
+     */
+    val SNIFF_RANGE = 0..255
 }
 
 /**
@@ -118,6 +140,13 @@ object FytSound {
     /** Made-up key codes (no firmware key has them) for mute going on and off, so the wheel map can bind them. */
     const val KEY_MUTED = 100_401
     const val KEY_UNMUTED = 100_400
+
+    /**
+     * Whether mute going off was the driver's mute key. Not when the volume moved just before (Vol+ and Vol− unmute
+     * too, the volume update coming 4 to 6 ms ahead), nor just after ACC on (the firmware puts the saved mute back
+     * about 1.7 s after it): either would start the music of a Play bound to Unmute (#148).
+     */
+    fun unmuteIsAPress(sinceVolumeMs: Long, sinceAccOnMs: Long): Boolean = sinceVolumeMs > 100 && sinceAccOnMs > 5_000
 }
 
 /** Module BT's command and update codes (fyt-dialer, from the decompiled com.syu.bt). */

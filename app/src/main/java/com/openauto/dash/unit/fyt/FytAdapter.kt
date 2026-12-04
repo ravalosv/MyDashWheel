@@ -54,6 +54,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /*
@@ -107,10 +108,14 @@ internal class FytAdapter(context: Context) : UnitAdapter {
 
 /** ACC on and off as the firmware broadcasts them; nothing to read in between. */
 internal object FytIgnition : IgnitionSource {
+    /** When ACC last came on (uptime), for what the firmware does by itself right after it. */
+    @Volatile var onAt = 0L
+        private set
+
     override fun read(): Boolean? = null
     override val actions: Set<String> = setOf(FytProtocol.ACTION_ACC_ON, FytProtocol.ACTION_ACC_OFF)
     override fun decode(intent: Intent): IgnitionEvent? = when (intent.action) {
-        FytProtocol.ACTION_ACC_ON -> IgnitionEvent.ON
+        FytProtocol.ACTION_ACC_ON -> { onAt = SystemClock.elapsedRealtime(); IgnitionEvent.ON }
         FytProtocol.ACTION_ACC_OFF -> IgnitionEvent.OFF
         else -> null
     }
@@ -142,6 +147,8 @@ internal class FytCanbusSource(private val toolkit: FytToolkit) : VehicleBusSour
     private var mainModule: FytToolkit.FytModule? = null
     private val watched = LinkedHashSet<Int>()
     private val registered = HashSet<Int>()
+    private val mainWatched = LinkedHashSet<Int>()
+    private val mainRegistered = HashSet<Int>()
     private var sniffing = false
     @Volatile private var canbusId: Int? = null
 
@@ -170,7 +177,10 @@ internal class FytCanbusSource(private val toolkit: FytToolkit) : VehicleBusSour
         module = m
         registered.clear()
         register(m, FytCanbus.GENERIC.toList() + FytVw.CODES.toList() + watched + if (sniffing) FytCanbus.SNIFF_RANGE.toList() else emptyList())
-        mainModule = toolkit.module(FytModules.MAIN)?.also { it.register(mainCallback, FytMain.U_ILL) }
+        mainRegistered.clear()
+        mainModule = toolkit.module(FytModules.MAIN)?.also {
+            registerMain(it, listOf(FytMain.U_ILL) + mainWatched + if (sniffing) FytMain.SNIFF_RANGE.toList() else emptyList())
+        }
         _listening.value = true
     }
 
@@ -178,6 +188,7 @@ internal class FytCanbusSource(private val toolkit: FytToolkit) : VehicleBusSour
         module = null
         mainModule = null
         registered.clear()
+        mainRegistered.clear()
         _listening.value = false
     }
 
@@ -185,20 +196,37 @@ internal class FytCanbusSource(private val toolkit: FytToolkit) : VehicleBusSour
         for (code in codes) if (registered.add(code)) m.register(callback, code)
     }
 
-    /** The finder's learned keys: the CANBUS codes among them are followed for good. */
+    private fun registerMain(m: FytToolkit.FytModule, codes: Collection<Int>) {
+        for (code in codes) if (mainRegistered.add(code)) m.register(mainCallback, code)
+    }
+
+    /**
+     * The finder's learned keys: the CANBUS and MAIN codes among them are followed for good. MAIN because some
+     * CAN decoders (Hiworld's Ford Focus, issue 181) say reverse there ("fyt:0:12#0") and nothing in CANBUS.
+     */
     override fun watch(keys: Set<String>) {
-        val codes = keys.mapNotNull { FytKey.parse(it) }.filter { it.module == FytModules.CANBUS }.map { it.code }
+        val parsed = keys.mapNotNull { FytKey.parse(it) }
+        val codes = parsed.filter { it.module == FytModules.CANBUS }.map { it.code }
+        val mainCodes = parsed.filter { it.module == FytModules.MAIN }.map { it.code }
         toolkit.feed.post {
             val new = codes.filter { watched.add(it) }
             module?.let { register(it, new) }
+            val newMain = mainCodes.filter { mainWatched.add(it) }
+            mainModule?.let { registerMain(it, newMain) }
         }
     }
 
-    /** The sniffer is open: every code of the range is listened to, so what the car sends shows up. */
+    /** The sniffer is open: every code of each module's range is listened to, so what the car sends shows up. */
     override fun sniff(on: Boolean) {
         toolkit.feed.post {
             if (sniffing == on) return@post
             sniffing = on
+            mainModule?.let { mm ->
+                if (on) registerMain(mm, FytMain.SNIFF_RANGE.toList())
+                else for (code in FytMain.SNIFF_RANGE) if (code != FytMain.U_ILL && code !in mainWatched) {
+                    if (mainRegistered.remove(code)) mm.unregister(mainCallback, code)
+                }
+            }
             val m = module ?: return@post
             if (on) register(m, FytCanbus.SNIFF_RANGE.toList())
             else for (code in FytCanbus.SNIFF_RANGE) if (code !in watched && code !in FytCanbus.GENERIC && code !in FytVw.CODES) {
@@ -301,6 +329,7 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
     private var module: FytToolkit.FytModule? = null
     private var sound: FytToolkit.FytModule? = null
     private var lastMute: Int? = null
+    private var volumeAt = 0L
     private var registeredAt = 0L
     /** Written by the take-over coroutine (IO), read by [release] on the feed thread. */
     @Volatile private var previousType: String? = null
@@ -315,6 +344,8 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
             if (SystemClock.elapsedRealtime() - registeredAt < REPLAY_MS) return@FytCallback
             val key = ints?.firstOrNull() ?: return@FytCallback
             UnitPlatform.markUsed(Cap.UNIT_KEYS)
+            // The firmware gives CarPlay the same press: acted on here too, it fired twice (#152).
+            if (carPlay()) { Log.d(TAG, "unit key $key left to CarPlay"); return@FytCallback }
             Log.d(TAG, "unit key $key")
             onKey?.invoke(UnitKeyPress(key, down = true))
         }
@@ -327,11 +358,14 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
      */
     private val soundCallback by lazy {
         FytToolkit.FytCallback(toolkit.feed) { code, ints, _, _ ->
+            val at = SystemClock.elapsedRealtime()
+            if (code == FytSound.U_VOLUME) { volumeAt = at; return@FytCallback }
             if (code != FytSound.U_MUTE) return@FytCallback
             val now = ints?.firstOrNull() ?: return@FytCallback
             val before = lastMute
             lastMute = now
             if (before == null || before == now) return@FytCallback
+            if (now == 0 && !FytSound.unmuteIsAPress(at - volumeAt, at - FytIgnition.onAt)) return@FytCallback
             onKey?.invoke(UnitKeyPress(if (now == 1) FytSound.KEY_MUTED else FytSound.KEY_UNMUTED, down = true))
         }
     }
@@ -343,7 +377,7 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
         toolkit.onConnection { up ->
             if (up) {
                 lastMute = null
-                sound = toolkit.module(FytModules.SOUND)?.also { it.register(soundCallback, FytSound.U_MUTE) }
+                sound = toolkit.module(FytModules.SOUND)?.also { it.register(soundCallback, FytSound.U_MUTE); it.register(soundCallback, FytSound.U_VOLUME, withValue = false) }
                 if (_taking.value) subscribe()
             } else {
                 module = null
@@ -352,11 +386,17 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
             }
         }
         toolkit.connect()
-        watch()
+        watchJob?.cancel()
+        watchJob = watch()
     }
+
+    /** The watcher: it waits on the driver's choice, so it is ended by hand, not by its loop coming round. */
+    private var watchJob: kotlinx.coroutines.Job? = null
 
     override fun stop() {
         onKey = null
+        watchJob?.cancel()
+        watchJob = null
         toolkit.feed.post { release() }
     }
 
@@ -394,12 +434,22 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
         take()
     }
 
-    /** Sets `sys.carlink.type` to ours, a few tries; one at a time. */
+    private fun carPlay(): Boolean =
+        FytProtocol.carPlayRunning(SysProps.get(FytProtocol.PROP_CARLINK_TYPE), SysProps.get(FytProtocol.PROP_CARPLAY_MEDIA))
+
+    /** Sets `sys.carlink.type` to ours, a few tries; one at a time. Not over CarPlay: [watch] takes them once it ends. */
     private fun take() {
         if (takeJob?.isActive == true) return
         takeJob = scope.launch {
+            if (carPlay()) return@launch
             val was = SysProps.get(FytProtocol.PROP_CARLINK_TYPE).orEmpty()
-            if (was == FytProtocol.CARLINK_TAKE_KEYS) { _listening.value = true; Log.i(TAG, "the unit's keys were already ours"); return@launch }
+            if (was == FytProtocol.CARLINK_TAKE_KEYS) {
+                // Taken by the process before this one (sys.* outlives it): what was there then is not known, the firmware's 0 is given back.
+                if (previousType == null) previousType = "0"
+                _listening.value = true
+                Log.i(TAG, "the unit's keys were already ours")
+                return@launch
+            }
             // sys.* is gone after every reboot, and the root shell may not be up yet at boot: a few tries.
             repeat(TAKE_TRIES) { attempt ->
                 val out = runCatching { DockShell.shell(app, "setprop ${FytProtocol.PROP_CARLINK_TYPE} ${FytProtocol.CARLINK_TAKE_KEYS}") }
@@ -427,13 +477,16 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
     }
 
     /**
-     * The firmware's own apps set `sys.carlink.type` back when they open (the
-     * Bluetooth app to 0, Bluetooth music to 1), and a take at boot can miss
-     * the toolkit (#152): while the driver wants the keys, they are looked at
-     * every [WATCH_MS] and taken again.
+     * The firmware's phone-link app sets `sys.carlink.type` back (0 when it
+     * opens, closes or a session ends, 1 for CarPlay), and a take at boot can
+     * miss the toolkit (#152): while the driver wants the keys, they are looked
+     * at every [WATCH_MS] and taken again. CarPlay keeps them while it runs:
+     * written over, the two apps undid each other all session long.
      */
     private fun watch() = scope.launch {
         while (onKey != null) {
+            // Not wanted (the usual case): nothing to look at each second, the next look waits for the driver's choice.
+            _taking.first { it }
             delay(WATCH_MS)
             if (!_taking.value || takeJob?.isActive == true) continue
             if (failedAt != 0L && SystemClock.elapsedRealtime() - failedAt < FAILED_WAIT_MS) continue
@@ -441,12 +494,31 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
                 if (toolkit.connected.value) toolkit.feed.post { if (_taking.value) subscribe() }
                 continue
             }
+            if (carPlay()) {
+                if (_listening.value) { _listening.value = false; Log.i(TAG, "CarPlay is running: the unit's keys are left to it") }
+                continue
+            }
             val now = SysProps.get(FytProtocol.PROP_CARLINK_TYPE).orEmpty()
-            if (now == FytProtocol.CARLINK_TAKE_KEYS) continue
+            if (now == FytProtocol.CARLINK_TAKE_KEYS) {
+                // Ours again after CarPlay played over our own value.
+                _listening.value = true
+                continue
+            }
             Log.w(TAG, "lost the unit's keys (${FytProtocol.PROP_CARLINK_TYPE} is now \"$now\"); taking them back")
             _listening.value = false
             toolkit.feed.post { if (_taking.value && module != null) take() }
         }
+    }
+
+    /** Through module MAIN, which runs the key as a wheel key and so on to CarPlay; it comes back as a key left to CarPlay. */
+    override fun sendMediaKey(keyCode: Int): Boolean {
+        if (keyCode !in FytProtocol.CARLINK_MEDIA_KEYS || !toolkit.connected.value || !carPlay()) return false
+        // The binder call waits for the firmware: not on the caller's (main) thread.
+        toolkit.feed.post {
+            val sent = toolkit.module(FytModules.MAIN)?.cmd(FytMain.U_KEY, intArrayOf(keyCode)) == true
+            Log.d(TAG, "media key $keyCode to CarPlay${if (sent) "" else ": not taken"}")
+        }
+        return true
     }
 
     override fun nameRes(code: Int): Int? = when (code) {
@@ -465,7 +537,8 @@ internal class FytKeys(private val app: Context, private val toolkit: FytToolkit
         private const val REPLAY_MS = 800L
         private const val TAKE_TRIES = 4
         private const val TAKE_RETRY_MS = 10_000L
-        private const val WATCH_MS = 5_000L
+        /** A 0 hands the keys back to the firmware (voice opens its assistant) until the next look. */
+        private const val WATCH_MS = 1_000L
         private const val FAILED_WAIT_MS = 120_000L
 
         fun enabled(context: Context): Boolean =
@@ -488,7 +561,8 @@ internal class FytPhone(private val toolkit: FytToolkit) : PhoneBridge {
     private val _call = MutableStateFlow<PhoneCall?>(null)
     override val call: StateFlow<PhoneCall?> = _call
 
-    private var module: FytToolkit.FytModule? = null
+    /** Written on the feed thread, looked at by [dial] on the caller's. */
+    @Volatile private var module: FytToolkit.FytModule? = null
     @Volatile private var phoneName: String? = null
     private var started = false
 
@@ -537,9 +611,10 @@ internal class FytPhone(private val toolkit: FytToolkit) : PhoneBridge {
 
     /** The number as strs[0] of [FytBt.C_DIAL], the way fyt-dialer places a call. */
     override fun dial(number: String): Boolean {
-        val placed = module?.cmd(FytBt.C_DIAL, strs = arrayOf<String?>(number)) == true
-        if (placed) UnitPlatform.markUsed(Cap.PHONE_BRIDGE)
-        return placed
+        val m = module ?: return false
+        // Tapped on the main thread, like the three above: the binder call is made on the feed thread.
+        toolkit.feed.post { if (m.cmd(FytBt.C_DIAL, strs = arrayOf<String?>(number))) UnitPlatform.markUsed(Cap.PHONE_BRIDGE) }
+        return true
     }
 
     companion object {

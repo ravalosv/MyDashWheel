@@ -94,4 +94,18 @@ class EmbeddedAppTest {
         // An app inside a tile of the layout on screen stays, whatever else shows it.
         assertEquals(setOf(maps), EmbeddedApp.keptInside(setOf(maps), emptySet(), setOf(maps)))
     }
+
+    @Test
+    fun aHiddenAppRestsUnlessItPlaysNavigatesOrIsCopied() {
+        val music = "app.morphe.android.apps.youtube.music"
+        assertTrue(EmbeddedApp.restsHidden(music, playing = false, copied = false))
+        // The music goes on with its tile off screen.
+        assertFalse(EmbeddedApp.restsHidden(music, playing = true, copied = false))
+        assertFalse(EmbeddedApp.restsHidden(music, playing = false, copied = true))
+        assertFalse(EmbeddedApp.restsHidden(EmbeddedApp.MAPS_PACKAGE, playing = false, copied = false))
+        assertFalse(EmbeddedApp.restsHidden("com.waze", playing = false, copied = false))
+        // The driver's own map app is navigation too, whatever it is.
+        assertFalse(EmbeddedApp.restsHidden("net.osmand", playing = false, copied = false, mapApp = "net.osmand"))
+        assertTrue(EmbeddedApp.restsHidden(music, playing = false, copied = false, mapApp = "net.osmand"))
+    }
 }

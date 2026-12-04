@@ -85,6 +85,10 @@ internal fun RoadWatchCard(connected: Boolean) {
     val model by RoadModel.state.collectAsState()
     val recording by RoadClips.enabled.collectAsState()
     val fetching by ClipServer.on.collectAsState()
+    // Road watch tried on a video file, at a desk: the same screen, the video in place of the camera.
+    val pickVideo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) RoadWatchActivity.open(context, uri)
+    }
     LaunchedEffect(Unit) {
         RoadModel.check(context)
         // Reads every clip's notes: not on the main thread.
@@ -117,6 +121,12 @@ internal fun RoadWatchCard(connected: Boolean) {
                     }
                 }
             }
+            // Trying it with no car: the camera on a road video playing on a screen, or a video file.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { RoadWatchActivity.open(context, test = true) }) { Text(stringResource(R.string.road_test_desk)) }
+                OutlinedButton(onClick = { pickVideo.launch("video/*") }) { Text(stringResource(R.string.road_test_video)) }
+            }
+            Text(stringResource(R.string.road_test_hint), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
             Text(stringResource(R.string.road_note), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
 
             // The road recorder: its switch, and what the driver should know before turning it on.
@@ -204,7 +214,7 @@ internal fun ClipsCard() {
                             style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted
                         )
                     }
-                    IconButton(onClick = { share(context, listOf(clip.video, clip.notes)) }) {
+                    IconButton(onClick = { share(context, listOf(clip.video, clip.notes, clip.road)) }) {
                         Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.rec_share), tint = CompanionColors.Blue)
                     }
                     TextButton(onClick = { scope.launch(Dispatchers.IO) { RoadClips.delete(context, clip) } }) { Text(stringResource(R.string.rec_delete), color = CompanionColors.Red) }

@@ -89,6 +89,8 @@ class FytProtocolTest {
         assertEquals("bt", FytModules.name(FytModules.BT))
         assertEquals("module42", FytModules.name(42))
         assertTrue(FytCanbus.U_CUR_SPEED in FytCanbus.SNIFF_RANGE)
+        // Issue 181: reverse in module MAIN, taught as "fyt:0:12#0".
+        assertTrue(FytKey.parse("fyt:0:12#0")!!.let { it.module == FytModules.MAIN && it.code in FytMain.SNIFF_RANGE })
         assertTrue(FytCanbus.GENERIC.contains(FytCanbus.U_CANBUS_ID))
     }
 
@@ -111,5 +113,22 @@ class FytProtocolTest {
         assertEquals(187_654.0, FytVw.odometerKm(intArrayOf(187_654))!!, 1e-9)
         assertEquals(850, FytVw.rpm(intArrayOf(850)))
         assertTrue(FytVw.CODES.all { it in FytCanbus.SNIFF_RANGE && it !in FytCanbus.GENERIC })
+    }
+
+    @Test
+    fun carPlayIsToldFromTheFirmwaresProperties() {
+        assertEquals(true, FytProtocol.carPlayRunning("1", null))
+        // Dashwheel's own 2 written over CarPlay's 1 while its music plays.
+        assertEquals(true, FytProtocol.carPlayRunning("2", "true"))
+        assertEquals(false, FytProtocol.carPlayRunning("2", "false"))
+        assertEquals(false, FytProtocol.carPlayRunning("0", null))
+        assertEquals(false, FytProtocol.carPlayRunning(null, null))
+    }
+
+    @Test
+    fun unmuteByTheVolumeKeysOrAtAccOnIsNotAPress() {
+        assertEquals(true, FytSound.unmuteIsAPress(sinceVolumeMs = 60_000, sinceAccOnMs = 60_000))
+        assertEquals(false, FytSound.unmuteIsAPress(sinceVolumeMs = 5, sinceAccOnMs = 60_000))
+        assertEquals(false, FytSound.unmuteIsAPress(sinceVolumeMs = 60_000, sinceAccOnMs = 1_700))
     }
 }
