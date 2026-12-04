@@ -284,6 +284,7 @@ internal fun StandardSkinnedTile(item: DashboardItem, env: SkinTileEnv) {
             BuiltinKind.MEDIA -> MediaCard(env.mediaState, env.mediaController, env.hasMediaAccess, env.context, full)
             BuiltinKind.NAVIGATION -> DirectionsCard(env.hasMediaAccess, env.context, full)
             BuiltinKind.CLOCK -> ClockCard(full)
+            BuiltinKind.MINE_CLOCK_DATE -> com.openauto.dash.mine.ClockDateWidget(full, item.frame.opacity) // MINE: #56
             BuiltinKind.WEATHER -> WeatherCard(full)
             BuiltinKind.RANGE -> RangeCard(env.obdConnection, env.onConnectObd, full)
             else -> Unit

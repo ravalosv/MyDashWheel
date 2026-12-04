@@ -52,6 +52,7 @@ enum class BuiltinKind(
     GFORCE(R.string.apps_kind_gforce, WidgetCategory.DRIVING, R.string.apps_kind_gforce_blurb, 4, 2),
     PARKING(R.string.apps_kind_parking, WidgetCategory.NAVIGATION, R.string.apps_kind_parking_blurb, 4, 2),
     CLOCK(R.string.apps_kind_clock, WidgetCategory.INFO, R.string.apps_kind_clock_blurb, 3, 2),
+    MINE_CLOCK_DATE(R.string.mine_clock_date, WidgetCategory.INFO, R.string.mine_clock_date_blurb, 5, 1), // MINE: #56
     WEATHER(R.string.apps_kind_weather, WidgetCategory.INFO, R.string.apps_kind_weather_blurb, 4, 2),
     CALENDAR(R.string.apps_kind_calendar, WidgetCategory.INFO, R.string.apps_kind_calendar_blurb, 4, 3),
     QUICK_DIAL(R.string.apps_kind_quick_dial, WidgetCategory.INFO, R.string.apps_kind_quick_dial_blurb, 4, 2),
@@ -335,6 +336,7 @@ fun BuiltinKind.minSize(): Pair<Int, Int> = coarseMinSize().let { (w, h) -> w * 
  */
 fun BuiltinKind.coarseMinSize(): Pair<Int, Int> = when (this) {
     BuiltinKind.SPEED_HUD, BuiltinKind.SPEED_LIMIT, BuiltinKind.GEAR, BuiltinKind.CLOCK -> 2 to 2
+    BuiltinKind.MINE_CLOCK_DATE -> 3 to 1 // MINE: #56
     // Lists: rows need their width.
     BuiltinKind.CALENDAR, BuiltinKind.NOTIFICATIONS, BuiltinKind.QUICK_DIAL, BuiltinKind.FUEL_PRICES, BuiltinKind.WIFI_NETWORKS,
     BuiltinKind.BT_DEVICES, BuiltinKind.FUEL_LOG, BuiltinKind.RADIO_PRESETS, BuiltinKind.VOICE_NOTES, BuiltinKind.CAN_MON,

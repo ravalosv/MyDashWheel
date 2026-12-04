@@ -2664,7 +2664,8 @@ internal fun ConfirmDialog(title: String, body: String, action: String, onConfir
     )
 }
 
-private fun DashboardItem.isClock(): Boolean = this is DashboardItem.BuiltinWidget && kind == BuiltinKind.CLOCK
+private fun DashboardItem.isClock(): Boolean =
+    this is DashboardItem.BuiltinWidget && (kind == BuiltinKind.CLOCK || kind == BuiltinKind.MINE_CLOCK_DATE) // MINE: #56
 
 /** A tile the app inside takes every touch of: Maps inside, or an app window. */
 private fun DashboardItem.runsAnApp(): Boolean =

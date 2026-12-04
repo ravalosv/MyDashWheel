@@ -223,6 +223,7 @@ internal fun kindIcon(kind: BuiltinKind): ImageVector = when (kind) {
     BuiltinKind.GFORCE -> Icons.Filled.Adjust
     BuiltinKind.PARKING -> Icons.Filled.LocalParking
     BuiltinKind.CLOCK -> Icons.Filled.Schedule
+    BuiltinKind.MINE_CLOCK_DATE -> Icons.Filled.Schedule // MINE: #56
     BuiltinKind.WEATHER -> Icons.Filled.WbSunny
     BuiltinKind.CALENDAR -> Icons.Filled.Event
     BuiltinKind.QUICK_DIAL -> Icons.Filled.Call

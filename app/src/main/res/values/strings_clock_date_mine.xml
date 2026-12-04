@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="mine_clock_date" tools:ignore="MissingTranslation">Time and date</string>
+    <string name="mine_clock_date_blurb" tools:ignore="MissingTranslation">Local time with weekday and date</string>
+</resources>

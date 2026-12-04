@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mine_clock_date">Heure et date</string>
+    <string name="mine_clock_date_blurb">Heure locale, jour de la semaine et date</string>
+</resources>
