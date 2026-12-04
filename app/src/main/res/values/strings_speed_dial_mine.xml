@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <string name="mine_speed_dial" tools:ignore="MissingTranslation">Circular speedometer</string>
+    <string name="mine_speed_dial_desc" tools:ignore="MissingTranslation">A circular scale with a digital speed readout</string>
+</resources>

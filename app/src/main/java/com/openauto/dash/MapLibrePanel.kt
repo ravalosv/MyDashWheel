@@ -525,6 +525,7 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
     Box(modifier = modifier.fillMaxSize()) {
         // A layer of its own: each map frame re-records only this view, not the page over it.
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer())
+        com.openauto.dash.mine.MapSkinFrame.Overlay() // MINE: #54 frame the map below its interactive controls.
         // MINE: #17 back to the car once the camera has been moved away from it.
         if (!wallpaper) com.openauto.dash.mine.MapCenterButton(
             mapRef,

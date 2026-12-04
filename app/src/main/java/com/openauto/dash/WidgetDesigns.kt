@@ -122,7 +122,8 @@ enum class WidgetDesign(
     LEAF(R.string.design_leaf, R.string.design_leaf_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.ECO_DRIVE)),
     TYRE_MAP(R.string.design_tyre_map, R.string.design_tyre_map_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.TYRES)),
     CAR_OUTLINE(R.string.design_car_outline, R.string.design_car_outline_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.CAR_STATUS, BuiltinKind.OBD_ALL, BuiltinKind.TELEMETRY, BuiltinKind.DOORS)),
-    GEAR_GATE(R.string.design_gear_gate, R.string.design_gear_gate_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.GEAR));
+    GEAR_GATE(R.string.design_gear_gate, R.string.design_gear_gate_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.GEAR)), // MINE: #55
+    MINE_SPEED_DIAL(R.string.mine_speed_dial, R.string.mine_speed_dial_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.SPEED_HUD)); // MINE: #55
 
     /** Drawn by its own renderer for the widgets in [kinds] (see WidgetSignatures.kt). */
     internal val isSignature: Boolean get() = kinds != null

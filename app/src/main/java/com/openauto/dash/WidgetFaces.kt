@@ -103,6 +103,7 @@ internal class FaceMetrics(val w: Float, val h: Float, private val density: Dens
 /** A built-in widget drawn in [design] (never [WidgetDesign.STANDARD]; that is the widget's own renderer). */
 @Composable
 internal fun DesignedFace(face: WidgetFace, design: WidgetDesign, modifier: Modifier = Modifier) {
+    if (design == WidgetDesign.MINE_SPEED_DIAL) { com.openauto.dash.mine.SpeedDial(face, modifier); return } // MINE: #55
     if (design.isSignature) {
         SignatureFace(face, design, modifier)
         return

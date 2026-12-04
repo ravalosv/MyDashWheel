@@ -746,11 +746,11 @@ internal fun TileContent(
         item.kind !in FRAMED_KINDS && item.kind != BuiltinKind.DASH_BAR
     if (item is DashboardItem.BuiltinWidget && (open || item.design != WidgetDesign.STANDARD)) {
         DesignedTile(if (open) item.copy(design = WidgetDesign.OPEN) else item, env) {
-            TileContent(
+            com.openauto.dash.mine.MapSkinFrame.ExplicitDesign { TileContent( // MINE: #54
                 item.copy(design = WidgetDesign.STANDARD), editing, appsByPackage, media, mediaController, hasMediaAccess,
                 context, obdConnection, onConnectObd, onPickDevice, onLaunchApp, onLaunchSplitPair, onEditLaunchBar,
                 onModelTouch, onFitToWindow
-            )
+            ) } // MINE: #54
         }
         return
     }
@@ -803,9 +803,9 @@ internal fun TileContent(
                 // MapLibre's native renderer segfaults on the emulator's software GL.
                 EditPlaceholder(icon = Icons.Filled.Navigation, label = stringResource(R.string.dash_map_needs_gpu), hint = if (isEmulator) stringResource(R.string.dash_not_on_emulator) else "")
             } else Box(
-                modifier = Modifier.fillMaxSize().background(DashColors.Card)
+                modifier = Modifier.fillMaxSize().then(com.openauto.dash.mine.MapSkinFrame.background()) // MINE: #54
             ) {
-                MapLibrePanel(modifier = Modifier.fillMaxSize())
+                com.openauto.dash.mine.MapSkinFrame.Tile { MapLibrePanel(modifier = Modifier.fillMaxSize()) } // MINE: #54
                 // MINE: #30 MapLibrePanel owns the navigation banner; do not overlay a second one.
             }
             BuiltinKind.NAVIGATION, BuiltinKind.MEDIA, BuiltinKind.TELEMETRY,
