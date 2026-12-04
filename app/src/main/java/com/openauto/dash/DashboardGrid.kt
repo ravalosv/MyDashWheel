@@ -223,7 +223,7 @@ internal fun DashboardPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(h)
-                            .tileFrame(item.frame, applyOpacity = !item.usesWidgetBackgroundOpacity()) // MINE: #56
+                            .tileFrame(item.frame, applyOpacity = !item.usesWidgetBackgroundOpacity()) // MINE: #56 #57
                             .clip(DashShape.Large)
                             .background(DashColors.Bar)
                     ) { tileContent(index, item, null) }
@@ -510,7 +510,7 @@ internal fun GridTile(
                     }
                 )
                 // The tile's own border and opacity (TileFrame), under the arranging outline.
-                .tileFrame(item.frame, applyOpacity = !item.usesWidgetBackgroundOpacity()) // MINE: #56
+                .tileFrame(item.frame, applyOpacity = !item.usesWidgetBackgroundOpacity()) // MINE: #56 #57
                 // Dimmed while arranging: the tile is the thing being moved, not
                 // read. Not the one whose panel is open: its new design shows as is.
                 .graphicsLayer { alpha = if (editing && !selected) 0.7f else 1f }
@@ -633,14 +633,14 @@ private const val OVER_Z = 0.25f
 /**
  * A tile's frame ([TileFrame]) on its box: its border around what the widget
  * draws ([widgetOutline]) and its opacity, which fades the border with the
- * content. The clock/date widget uses it only for the card background so its
- * text stays bright. // MINE: #56
- * The opacity is always applied, at 1 too, so changing it never rebuilds the // MINE: #56
+ * content. The clock/date and Apps widgets use it only for the card background // MINE: #56 #57
+ * so their content stays bright. // MINE: #56 #57
+ * The opacity is always applied, at 1 too, so changing it never rebuilds the // MINE: #56 #57
  * tile (and its map or widget).
  */
 @Composable
-private fun Modifier.tileFrame(frame: TileFrame, applyOpacity: Boolean): Modifier { // MINE: #56
-    val base = graphicsLayer { alpha = if (applyOpacity) frame.opacity else 1f } // MINE: #56
+private fun Modifier.tileFrame(frame: TileFrame, applyOpacity: Boolean): Modifier { // MINE: #56 #57
+    val base = graphicsLayer { alpha = if (applyOpacity) frame.opacity else 1f } // MINE: #56 #57
     if (frame.border <= 0) return base
     val colour = frame.borderColor.color()
     val silhouette = rememberGraphicsLayer()
@@ -648,7 +648,7 @@ private fun Modifier.tileFrame(frame: TileFrame, applyOpacity: Boolean): Modifie
 }
 
 private fun DashboardItem.usesWidgetBackgroundOpacity(): Boolean =
-    this is DashboardItem.BuiltinWidget && kind == BuiltinKind.MINE_CLOCK_DATE // MINE: #56
+    this is DashboardItem.BuiltinWidget && (kind == BuiltinKind.MINE_CLOCK_DATE || kind == BuiltinKind.MINE_APPS) // MINE: #56 #57
 
 /**
  * A line of [width] in [colour] around whatever the content draws, not
@@ -815,7 +815,7 @@ internal fun TileContent(
             }
             BuiltinKind.NAVIGATION, BuiltinKind.MEDIA, BuiltinKind.TELEMETRY,
             BuiltinKind.RANGE, BuiltinKind.SPEED_HUD, BuiltinKind.CLOCK, BuiltinKind.WEATHER,
-            BuiltinKind.MINE_CLOCK_DATE -> // MINE: #56
+            BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_APPS -> // MINE: #56 #57
                 StandardSkinnedTile(item, env)
             BuiltinKind.OBD_DTC -> ObdDtcCard(
                 connection = obdConnection.value,

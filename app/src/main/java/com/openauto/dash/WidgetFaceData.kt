@@ -147,6 +147,7 @@ internal fun rememberWidgetFace(kind: BuiltinKind, env: SkinTileEnv): WidgetFace
     BuiltinKind.FUEL_PRICES -> fuelPricesFace()
     BuiltinKind.CAR_STATUS -> carStatusFace()
     BuiltinKind.TYRES -> tyresFace()
+    BuiltinKind.MINE_APPS -> null // MINE: #57
     // Live views and the spec sheet: they keep their content and get the design's frame (DesignFrame).
     BuiltinKind.NAVMAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD,
     BuiltinKind.MINE_CLOCK_DATE -> null // MINE: #56
@@ -156,9 +157,9 @@ internal fun rememberWidgetFace(kind: BuiltinKind, env: SkinTileEnv): WidgetFace
 
 /**
  * Widgets framed rather than redrawn: live views (map, docked window, the
- * 3D car), the car's spec sheet, and this fork's independent clock/date display. // MINE: #56
+* 3D car), the car's spec sheet, and this fork's clock/date and Apps widgets. // MINE: #56 #57
  */
-internal val FRAMED_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD, BuiltinKind.MINE_CLOCK_DATE) // MINE: #56
+internal val FRAMED_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD, BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_APPS) // MINE: #56 #57
 
 private fun fmt(pattern: String, vararg args: Any): String = String.format(Locale.getDefault(), pattern, *args)
 

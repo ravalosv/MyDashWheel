@@ -75,6 +75,7 @@ enum class BuiltinKind(
     TYRES(R.string.car_kind_tyres, WidgetCategory.VEHICLE, R.string.car_kind_tyres_blurb, 4, 3),
     // The dashboard bar: dashboards and apps, one tap each, as in the Canvas rail (CanvasTabs.kt).
     DASH_BAR(R.string.apps_kind_dash_bar, WidgetCategory.APPS, R.string.apps_kind_dash_bar_blurb, 1, 5),
+    MINE_APPS(R.string.apps_tab_apps, WidgetCategory.APPS, R.string.mine_apps_widget_blurb, 2, 2), // MINE: #57
     // The head unit's CPU, memory, temperature and busiest apps (HeadUnitMonitor.kt).
     HEAD_UNIT(R.string.monitor_kind, WidgetCategory.INFO, R.string.monitor_kind_blurb, 4, 3),
     // The gear engaged, from reverse and the revs against the speed (GearEstimator.kt).
@@ -324,18 +325,21 @@ fun DashboardItem.isCompactTile(): Boolean =
 
 /**
  * Smallest span a built-in kind stays readable at, width to height, in the
- * grid's cells ([coarseMinSize] times [GRID_SCALE]). The resize handle, the
- * templates and the placer never go under it; a saved tile that is smaller
- * still loads at its size.
+ * grid's cells ([coarseMinSize] times [GRID_SCALE]), unless a kind declares
+ * a finer widget-specific floor. // MINE: #57
+ * The resize handle, templates and placer never go under it; a saved tile
+ * that is smaller still loads at its size.
  */
-fun BuiltinKind.minSize(): Pair<Int, Int> = coarseMinSize().let { (w, h) -> w * GRID_SCALE to h * GRID_SCALE }
+fun BuiltinKind.minSize(): Pair<Int, Int> =
+    if (this == BuiltinKind.MINE_APPS) 2 to 2 // MINE: #57
+    else coarseMinSize().let { (w, h) -> w * GRID_SCALE to h * GRID_SCALE }
 
 /**
  * [minSize] in the coarse cells of the 12 x 7 grid: a number tile needs two
  * cells each way, a list three across, the map three by three.
  */
 fun BuiltinKind.coarseMinSize(): Pair<Int, Int> = when (this) {
-    BuiltinKind.SPEED_HUD, BuiltinKind.SPEED_LIMIT, BuiltinKind.GEAR, BuiltinKind.CLOCK -> 2 to 2
+    BuiltinKind.SPEED_HUD, BuiltinKind.SPEED_LIMIT, BuiltinKind.GEAR, BuiltinKind.CLOCK, BuiltinKind.MINE_APPS -> 2 to 2 // MINE: #57
     BuiltinKind.MINE_CLOCK_DATE -> 3 to 1 // MINE: #56
     // Lists: rows need their width.
     BuiltinKind.CALENDAR, BuiltinKind.NOTIFICATIONS, BuiltinKind.QUICK_DIAL, BuiltinKind.FUEL_PRICES, BuiltinKind.WIFI_NETWORKS,
