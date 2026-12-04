@@ -74,6 +74,7 @@ import androidx.compose.ui.res.stringResource
 import com.openauto.dash.vehicle.K
 import com.openauto.dash.vehicle.ignitionFlow
 import com.openauto.dash.vehicle.rememberVehicle
+import com.openauto.dash.mine.LocalOpenAppsDrawer // MINE: #57
 import kotlin.math.abs
 import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.width
@@ -1226,6 +1227,10 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
         showAllApps = false
         if (setupStep != null) closeSetup()
     }
+    val openAppsDrawer: () -> Unit = { // MINE: #57
+        closeSheets() // MINE: #57
+        showAllApps = true // MINE: #57
+    } // MINE: #57
     // The bar's "Finish setting up" pill: a tile on some page still lacks
     // what it needs, the setup has been seen, and the driver has not skipped it.
     // Looked at again when the OBD adapter changes (all the answer depends on), but only a change of the answer reaches the bar.
@@ -1272,8 +1277,7 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
             if (showAllApps) {
                 showAllApps = false
             } else {
-                closeSheets()
-                showAllApps = true
+                openAppsDrawer() // MINE: #57
             }
         },
         onConnectObd = onConnectObd,
@@ -1450,7 +1454,8 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
         LocalDriveLock provides driveLock,
         LocalCarMoving provides (carMoving && !motionWhileDriving),
         LocalDashboards provides Dashboards(barTabs, tabbed = tabsShown),
-        LocalDashBar provides barModel
+        LocalDashBar provides barModel,
+        LocalOpenAppsDrawer provides openAppsDrawer // MINE: #57
     ) {
     Box(
         modifier = Modifier
@@ -1795,7 +1800,7 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
                             else -> null
                         } ?: tile.describe(),
                         side = side,
-                        designs = widget?.takeIf { it.kind != BuiltinKind.DASH_BAR }?.let {
+                        designs = widget?.takeIf { it.kind != BuiltinKind.DASH_BAR && it.kind != BuiltinKind.MINE_APPS }?.let { // MINE: #57
                             { shelfModifier ->
                                 DesignShelf(
                                     kind = widget.kind,

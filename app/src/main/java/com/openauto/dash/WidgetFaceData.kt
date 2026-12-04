@@ -147,6 +147,7 @@ internal fun rememberWidgetFace(kind: BuiltinKind, env: SkinTileEnv): WidgetFace
     BuiltinKind.FUEL_PRICES -> fuelPricesFace()
     BuiltinKind.CAR_STATUS -> carStatusFace()
     BuiltinKind.TYRES -> tyresFace()
+    BuiltinKind.MINE_APPS -> null // MINE: #57
     // Live views and the spec sheet: they keep their content and get the design's frame (DesignFrame).
     BuiltinKind.NAVMAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD -> null
     // The bar has no designs of its own: it is buttons.
@@ -156,8 +157,9 @@ internal fun rememberWidgetFace(kind: BuiltinKind, env: SkinTileEnv): WidgetFace
 /**
  * Widgets framed rather than redrawn: live views (map, docked window, the
  * 3D car) and the car's spec sheet, whose tap opens the car settings.
+ * Apps widget also keeps its own icon. // MINE: #57
  */
-internal val FRAMED_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD)
+internal val FRAMED_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD, BuiltinKind.MINE_APPS) // MINE: #57
 
 private fun fmt(pattern: String, vararg args: Any): String = String.format(Locale.getDefault(), pattern, *args)
 

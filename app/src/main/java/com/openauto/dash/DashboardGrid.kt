@@ -223,7 +223,7 @@ internal fun DashboardPage(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(h)
-                            .tileFrame(item.frame)
+                            .tileFrame(item.frame, applyOpacity = !item.usesWidgetBackgroundOpacity()) // MINE: #57
                             .clip(DashShape.Large)
                             .background(DashColors.Bar)
                     ) { tileContent(index, item, null) }
@@ -510,7 +510,7 @@ internal fun GridTile(
                     }
                 )
                 // The tile's own border and opacity (TileFrame), under the arranging outline.
-                .tileFrame(item.frame)
+                .tileFrame(item.frame, applyOpacity = !item.usesWidgetBackgroundOpacity()) // MINE: #57
                 // Dimmed while arranging: the tile is the thing being moved, not
                 // read. Not the one whose panel is open: its new design shows as is.
                 .graphicsLayer { alpha = if (editing && !selected) 0.7f else 1f }
@@ -633,17 +633,22 @@ private const val OVER_Z = 0.25f
 /**
  * A tile's frame ([TileFrame]) on its box: its border around what the widget
  * draws ([widgetOutline]) and its opacity, which fades the border with the
- * content. The opacity is always applied, at 1 too, so changing it never
- * rebuilds the tile (and its map or widget).
+ * content. The Apps widget uses it only for the card background so its icon
+ * stays bright. // MINE: #57
+ * The opacity is always applied, at 1 too, so changing it never rebuilds the // MINE: #57
+ * tile (and its map or widget). // MINE: #57
  */
 @Composable
-private fun Modifier.tileFrame(frame: TileFrame): Modifier {
-    val base = graphicsLayer { alpha = frame.opacity }
+private fun Modifier.tileFrame(frame: TileFrame, applyOpacity: Boolean): Modifier { // MINE: #57
+    val base = graphicsLayer { alpha = if (applyOpacity) frame.opacity else 1f } // MINE: #57
     if (frame.border <= 0) return base
     val colour = frame.borderColor.color()
     val silhouette = rememberGraphicsLayer()
     return base.widgetOutline(silhouette, frame.border.dp, colour)
 }
+
+private fun DashboardItem.usesWidgetBackgroundOpacity(): Boolean =
+    this is DashboardItem.BuiltinWidget && kind == BuiltinKind.MINE_APPS // MINE: #57
 
 /**
  * A line of [width] in [colour] around whatever the content draws, not
@@ -809,7 +814,8 @@ internal fun TileContent(
                 // MINE: #30 MapLibrePanel owns the navigation banner; do not overlay a second one.
             }
             BuiltinKind.NAVIGATION, BuiltinKind.MEDIA, BuiltinKind.TELEMETRY,
-            BuiltinKind.RANGE, BuiltinKind.SPEED_HUD, BuiltinKind.CLOCK, BuiltinKind.WEATHER ->
+            BuiltinKind.RANGE, BuiltinKind.SPEED_HUD, BuiltinKind.CLOCK, BuiltinKind.WEATHER,
+            BuiltinKind.MINE_APPS -> // MINE: #57
                 StandardSkinnedTile(item, env)
             BuiltinKind.OBD_DTC -> ObdDtcCard(
                 connection = obdConnection.value,

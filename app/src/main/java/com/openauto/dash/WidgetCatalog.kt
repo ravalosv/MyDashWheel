@@ -241,6 +241,7 @@ internal fun kindIcon(kind: BuiltinKind): ImageVector = when (kind) {
     BuiltinKind.SERVICE -> Icons.Filled.Build
     BuiltinKind.FUEL_PRICES -> Icons.Filled.LocalGasStation
     BuiltinKind.DASH_BAR -> Icons.Filled.Dashboard
+    BuiltinKind.MINE_APPS -> Icons.Filled.Apps // MINE: #57
     BuiltinKind.HEAD_UNIT -> Icons.Filled.Memory
     BuiltinKind.GEAR -> Icons.Filled.SettingsInputComponent
     BuiltinKind.SCREEN_LIGHT -> Icons.Filled.Brightness6
