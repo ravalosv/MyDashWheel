@@ -1,3 +1,5 @@
 <resources>
+    <string name="mine_widgets_category">My widgets</string>
+    <string name="mine_map_catalog_title">My map</string>
     <string name="mine_apps_widget_blurb">Tap to open the app drawer</string>
 </resources>

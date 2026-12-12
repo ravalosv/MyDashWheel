@@ -19,7 +19,7 @@ class AppsWidgetTest {
     fun widgetIsOfferedWithAnIconSizedDefaultAndTwoCellMinimum() {
         val kind = BuiltinKind.MINE_APPS
         assertTrue(kind.offered)
-        assertEquals(WidgetCategory.APPS, kind.category)
+        assertEquals(WidgetCategory.MINE, kind.category)
         assertFalse(kind in ClusterLayouts.KINDS)
         assertEquals(2, kind.coarseW)
         assertEquals(2, kind.coarseH)

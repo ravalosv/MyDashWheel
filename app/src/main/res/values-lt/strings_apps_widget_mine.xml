@@ -1,3 +1,5 @@
 <resources>
+    <string name="mine_widgets_category">Mano valdikliai</string>
+    <string name="mine_map_catalog_title">Mano žemėlapis</string>
     <string name="mine_apps_widget_blurb">Palieskite, kad atidarytumėte programų sąrašą</string>
 </resources>

@@ -1,3 +1,5 @@
 <resources>
+    <string name="mine_widgets_category">I miei widget</string>
+    <string name="mine_map_catalog_title">La mia mappa</string>
     <string name="mine_apps_widget_blurb">Tocca per aprire l\'elenco delle app</string>
 </resources>

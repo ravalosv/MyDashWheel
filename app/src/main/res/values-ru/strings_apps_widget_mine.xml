@@ -1,3 +1,5 @@
 <resources>
+    <string name="mine_widgets_category">Мои виджеты</string>
+    <string name="mine_map_catalog_title">Моя карта</string>
     <string name="mine_apps_widget_blurb">Нажмите, чтобы открыть список приложений</string>
 </resources>

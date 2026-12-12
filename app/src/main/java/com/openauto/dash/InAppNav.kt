@@ -64,7 +64,8 @@ object InAppNav {
         val remaining: String = "",
         /** A new route is being fetched after the car left this one. */
         val rerouting: Boolean = false,
-        val arrived: Boolean = false
+        val arrived: Boolean = false, // MINE: #59
+        val customRouting: Boolean = false // MINE: #59
     )
 
     private val _guidance = MutableStateFlow<Guidance?>(null)
@@ -123,7 +124,7 @@ object InAppNav {
 
     /** Starts guiding along [route], a route Valhalla gave from where the car is to [destination]. */
     @SuppressLint("MissingPermission")
-    fun start(context: Context, route: DirectionsRoute, destination: Point, name: String?): Boolean {
+    fun start(context: Context, route: DirectionsRoute, destination: Point, name: String?, customRouting: Boolean = false): Boolean { // MINE: #59
         stop()
         // One guide at a time: Google Maps' own guidance, if it runs, is asked to end.
         NavDirections.exitNavigation()
@@ -139,7 +140,7 @@ object InAppNav {
         nav.addProgressChangeListener(progressListener)
         nav.addMilestoneEventListener(milestoneListener)
         nav.addOffRouteListener(offRouteListener)
-        _guidance.value = Guidance(route, destination, name)
+        _guidance.value = Guidance(route, destination, name, customRouting = customRouting) // MINE: #59
         _navigation.value = nav
         // The library throws on a route it can't follow: no guidance, not a crash.
         runCatching { nav.startNavigation(route) }.onFailure {
@@ -152,6 +153,7 @@ object InAppNav {
             app.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_DEST, "${destination.longitude()},${destination.latitude()}")
                 .putString(KEY_DEST_NAME, name)
+                .putBoolean(KEY_CUSTOM_ROUTING, customRouting) // MINE: #59
                 .putLong(KEY_DEST_AT, UnitClock.now(app))
                 .apply()
             keptAt = SystemClock.elapsedRealtime()
@@ -181,6 +183,7 @@ object InAppNav {
         }
         val destination = Point.fromLngLat(to[0], to[1])
         val name = p.getString(KEY_DEST_NAME, null)
+        val customRouting = p.getBoolean(KEY_CUSTOM_ROUTING, true) // MINE: #59 older saved trips used the customized router.
         scope.launch {
             if (!LocationFeed.acquire(app)) return@launch
             try {
@@ -188,12 +191,12 @@ object InAppNav {
                 // The hotspot may come up after the unit: a few tries.
                 repeat(RESUME_TRIES) {
                     val route = withContext(Dispatchers.IO) {
-                        runCatching { valhallaRoute(Point.fromLngLat(here.longitude, here.latitude), destination, locale(app).language).routes.firstOrNull() }.getOrNull()
+                        runCatching { com.openauto.dash.mine.mapRoute(customRouting, Point.fromLngLat(here.longitude, here.latitude), destination, locale(app).language).routes.firstOrNull() }.getOrNull() // MINE: #59
                     }
                     // Not over a guidance the driver started meanwhile, nor one they stopped.
                     if (active || DemoMode.isOn || !p.contains(KEY_DEST)) return@launch
                     if (route != null) {
-                        start(app, route, destination, name)
+                        start(app, route, destination, name, customRouting) // MINE: #59
                         return@launch
                     }
                     delay(REROUTE_GAP_MAX_MS)
@@ -206,7 +209,7 @@ object InAppNav {
 
     private fun forget() {
         appContext?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
-            ?.remove(KEY_DEST)?.remove(KEY_DEST_NAME)?.remove(KEY_DEST_AT)?.apply()
+            ?.remove(KEY_DEST)?.remove(KEY_DEST_NAME)?.remove(KEY_DEST_AT)?.remove(KEY_CUSTOM_ROUTING)?.apply() // MINE: #59
     }
 
     /** Ends the guidance; the turn banners go back to Google Maps' or Waze's, if they guide. */
@@ -326,7 +329,7 @@ object InAppNav {
         reroute = scope.launch {
             val from = Point.fromLngLat(location.longitude, location.latitude)
             val result = withContext(Dispatchers.IO) {
-                runCatching { valhallaRoute(from, g.destination, locale(context).language) }
+                runCatching { com.openauto.dash.mine.mapRoute(g.customRouting, from, g.destination, locale(context).language) } // MINE: #59
             }
             val fresh = result.getOrNull()?.routes?.firstOrNull()
             val current = _guidance.value ?: return@launch
@@ -373,6 +376,7 @@ object InAppNav {
     private const val KEY_DEST = "dest"
     private const val KEY_DEST_NAME = "dest_name"
     private const val KEY_DEST_AT = "dest_at"
+    private const val KEY_CUSTOM_ROUTING = "mine_custom_routing" // MINE: #59
     private const val KEEP_EVERY_MS = 60_000L
     /** How long [resume] waits for a first position, and how many times it asks for a route. */
     private const val RESUME_WAIT_MS = 120_000L

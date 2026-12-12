@@ -206,7 +206,7 @@ private fun hasInternet(context: Context): Boolean {
 }
 
 internal fun kindIcon(kind: BuiltinKind): ImageVector = when (kind) {
-    BuiltinKind.NAVMAP -> Icons.Filled.Navigation
+    BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP -> Icons.Filled.Navigation // MINE: #59
     BuiltinKind.NAVIGATION -> Icons.Filled.Directions
     BuiltinKind.PIP_ANCHOR -> Icons.Filled.PictureInPicture
     BuiltinKind.MAPS_INSIDE -> Icons.Filled.Map

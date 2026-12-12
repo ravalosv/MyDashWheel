@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.util.Log
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +32,6 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Work
@@ -73,7 +71,6 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -96,6 +93,7 @@ import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.LocationComponent
 import org.maplibre.android.location.LocationComponentOptions
+import org.maplibre.android.location.OnCameraTrackingChangedListener
 import org.maplibre.android.location.modes.CameraMode
 import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
@@ -139,7 +137,7 @@ private val OverlayBg = Color(0xE6141518)
  * the lower part of the screen, and at most [WALLPAPER_FPS] frames a second.
  */
 @Composable
-internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = false) {
+fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = false) {
     // Typing a destination waits until the car has stopped (the drive lock).
     val moving = LocalDriveLock.current.moving
     val context = LocalContext.current
@@ -150,12 +148,6 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result -> hasLocation = result.values.any { it } }
-
-    // MINE: #35 AUTO car marker mode - observe heading reliability and switch render mode
-    val mapOptions by com.openauto.dash.mine.MapOptionsStore.current.collectAsState()
-    val carMarkerMode = mapOptions.carMarkerMode
-    val useAutoPuck = carMarkerMode == com.openauto.dash.mine.CarMarkerMode.AUTO
-    val isCompassMode by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (!hasLocation) {
@@ -205,15 +197,11 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
     var info by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    var searchResults by remember { mutableStateOf<List<Place>>(emptyList()) }
 
     fun clearRoute() {
         route = null; destination = null; destinationName = null; info = null; error = null
         navRoute?.removeRoute()
-        com.openauto.dash.mine.AlternativeRoutes.forget() // MINE: #25 no route, no choice kept from it.
-        com.openauto.dash.mine.RoutePicking.show(emptyList()) // MINE: #25 no line, nothing to touch.
         mapRef?.markers?.forEach { mapRef?.removeMarker(it) }
-        com.openauto.dash.mine.RouteFeed.clearPreview() // MINE: #16 the route is gone: so is its traffic.
     }
 
     fun routeTo(dest: Point) {
@@ -222,27 +210,16 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
         destination = dest
         info = null
         val map = mapRef
-        // Prefer the shared GPS feed: the map puck may not have the first fix yet
-        // (LocationComponent is filled asynchronously), which used to look like a
-        // routing failure or a route from a stale/default position.
+        // The component throws until it's switched on (style loaded, location
+        // allowed): a destination picked before that is "GPS not ready", not a crash.
         @SuppressLint("MissingPermission")
-        val loc = LocationFeed.location.value
-            ?: runCatching { map?.locationComponent?.lastKnownLocation }.getOrNull()
+        val loc = runCatching { map?.locationComponent?.lastKnownLocation }.getOrNull()
         if (map == null || loc == null) {
             loading = false
             error = context.getString(R.string.info_map_gps_not_ready)
             return
         }
         val origin = Point.fromLngLat(loc.longitude, loc.latitude)
-        
-        // Validate destination is reasonable (not in ocean or extremely far)
-        val distanceToDest = calculateDistanceKm(loc.latitude, loc.longitude, dest.latitude(), dest.longitude())
-        if (distanceToDest > 5000) { // More than 5000 km is suspicious
-            error = context.getString(R.string.info_map_address_not_found)
-            android.util.Log.w("MapLibrePanel", "Destination seems invalid: ${"%.0f".format(distanceToDest)} km away at (${dest.latitude()}, ${dest.longitude()})")
-            return
-        }
-        
         error = null; loading = true
         scope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -250,25 +227,10 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
             }
             loading = false
             result.onSuccess { resp ->
-                if (resp.routes.isEmpty()) { error = context.getString(R.string.info_map_no_route); return@onSuccess }
-                // MINE: #25 among them, the one the driver tapped last time, else the server's first.
-                val first = resp.routes[
-                    com.openauto.dash.mine.AlternativeRoutes.indexOf(
-                        com.openauto.dash.mine.AlternativeRoutes.chosenGeometry(),
-                        resp.routes.map { it.geometry }
-                    ).coerceAtLeast(0)
-                ]
+                val first = resp.routes.firstOrNull()
+                if (first == null) { error = context.getString(R.string.info_map_no_route); return@onSuccess }
                 route = first
                 navRoute?.addRoutes(resp.routes)
-                // MINE: #25 the lines on the map, for the tap read here and the one written on it.
-                com.openauto.dash.mine.RoutePicking.show(resp.routes)
-                // MINE: #25 all of them on the map, so the driver can tap the one to follow. After
-                // addRoutes: the alternative lines are drawn by then, and hiding them is one call.
-                navRoute?.showAlternativeRoutes(
-                    resp.routes.size > 1 && com.openauto.dash.mine.MapOptionsStore.current.value.alternatives
-                )
-                // MINE: #16 the route now on the screen, so its traffic is drawn on it.
-                com.openauto.dash.mine.RouteFeed.preview(first)
                 info = formatEta(context, first.distance, first.duration)
                 map.animateCamera(
                     CameraUpdateFactory.newLatLngZoom(LatLng(dest.latitude(), dest.longitude()), 13.0)
@@ -281,46 +243,30 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
         }
     }
 
-    fun searchPlaces() {
+    fun searchAndRoute() {
         val q = query.trim()
         if (q.isEmpty() || loading) return
-        error = null; info = null; loading = true; searchResults = emptyList()
+        error = null; info = null; loading = true
         scope.launch {
-            val here = LocationFeed.location.value
-            val found = withContext(Dispatchers.IO) {
-                // MINE: #14 our own question: the country of the car, nearest branch first, the typed house number respected.
-                runCatching { com.openauto.dash.mine.PlaceQuery.findAll(context, q, here?.latitude, here?.longitude) }
-            }
-            val places = found.getOrDefault(emptyList())
-            loading = false
-            if (places.isEmpty()) {
+            val found = withContext(Dispatchers.IO) { runCatching { PlaceSearch.find(q) } }
+            val place = found.getOrNull()
+            if (place == null) {
+                loading = false
+                // No answer at all is the connection, not the address.
                 error = context.getString(if (found.isFailure) R.string.places_offline else R.string.info_map_address_not_found)
                 return@launch
             }
-            // MINE: #14 always the list, even for a single answer: the driver confirms, nothing is routed
-            // behind their back (a wrong address costs a turn, not a tap).
-            searchResults = places
+            val ll = LatLng(place.lat, place.lng)
+            mapRef?.addMarker(MarkerOptions().position(ll))
+            mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(ll, 14.0))
+            loading = false
+            routeTo(Point.fromLngLat(place.lng, place.lat))
+            destinationName = place.name
         }
     }
 
-    fun pickSearchResult(place: Place) {
-        searchResults = emptyList()
-        val ll = LatLng(place.lat, place.lng)
-        mapRef?.addMarker(MarkerOptions().position(ll))
-        mapRef?.animateCamera(CameraUpdateFactory.newLatLngZoom(ll, 14.0))
-        routeTo(Point.fromLngLat(place.lng, place.lat))
-        destinationName = place.name
-    }
-
-    /** Same search as [searchPlaces]: several matches are listed, never the first one taken. */
-    fun searchAndRoute() = searchPlaces()
-
     /** A saved place or a last destination, tapped: its route, ready to start. */
     fun routeToPlace(place: Place) {
-        android.util.Log.d("MapLibrePanel", "routeToPlace: name='${place.name}' lat=${place.lat} lng=${place.lng}")
-        
-        // MINE: #14 no fixed Mexico box: a unit abroad was told "not found" for a real address. The router
-        // still refuses what it cannot route, and routeTo drops absurd distances.
         clearRoute()
         val ll = LatLng(place.lat, place.lng)
         mapRef?.addMarker(MarkerOptions().position(ll))
@@ -408,8 +354,7 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
     // The basemap follows the dashboard's dark or light version. Only the
     // style swaps on a change; the route line and click listener are set up
     // on the first load, and the location puck carries over by itself.
-    // MINE: #18 the widget's basemap as the driver chose it (dark, light or the theme's); the Canvas backdrop keeps the theme.
-    val lightMap = if (wallpaper) DashColors.Light else com.openauto.dash.mine.MapLook.mapIsLight()
+    val lightMap = DashColors.Light
     // The listener below is registered once; it reads the lock's latest state.
     val movingNow = rememberUpdatedState(moving)
     MapServers.load(context)
@@ -423,30 +368,7 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
             add3dBuildings(style, lightMap)
             if (dusk) duskCity(style)
             if (navRoute == null) {
-                // MINE: #25 the alternative tapped on the map becomes the one to follow.
-                navRoute = NavigationMapRoute(mapView, map).also { line ->
-                    line.setOnRouteSelectionChangeListener { picked ->
-                        com.openauto.dash.mine.AlternativeRoutes.chosen(picked.geometry)
-                        route = picked
-                        info = formatEta(context, picked.distance, picked.duration) // MINE: #25 the chosen one's time
-                    }
-                    // MINE: #25 its map-tap listener is only registered in onStart(); the upstream never
-                    // calls it, so a tap on an alternative was ignored. The map is up by now.
-                    runCatching { line.onStart() }
-                }
-                // MINE: #25 the tap read here as well: the library's own answer is never visible to us,
-                // so this one says which line was touched (one written line, on top of the route).
-                com.openauto.dash.mine.RoutePicking.watch(map) { picked, all ->
-                    com.openauto.dash.mine.AlternativeRoutes.chosen(picked.geometry)
-                    route = picked
-                    info = formatEta(context, picked.distance, picked.duration)
-                    android.widget.Toast.makeText(
-                        context,
-                        if (all <= 1) context.getString(R.string.mine_route_only_one)
-                        else context.getString(R.string.mine_route_picked, formatEta(context, picked.distance, picked.duration)),
-                        android.widget.Toast.LENGTH_SHORT
-                    ).show()
-                }
+                navRoute = NavigationMapRoute(mapView, map)
                 // A destination is set by a long press, not a tap: a tap while
                 // panning, or a knock on the screen in a bumpy lane, used to
                 // drop the route being followed and start a new one. Never
@@ -497,45 +419,18 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
         if (line != null && nav != null) runCatching { line.addProgressChangeListener(nav) }
         onDispose { if (line != null && nav != null) runCatching { line.removeProgressChangeListener(nav) } }
     }
-    // MINE: #13 keep the custom handoff route on the interactive map; ShadowRoute owns the wallpaper.
-    if (!wallpaper) com.openauto.dash.mine.HandedOffRouteOnMap(mapRef, navRoute)
 
     // Location puck: enabled once the style is up, and again if the permission
     // is granted later from the runtime prompt.
     LaunchedEffect(hasLocation, styleReady) {
         if (!hasLocation || !styleReady) return@LaunchedEffect
         val map = mapRef ?: return@LaunchedEffect
-        map.getStyle { style ->
-            com.openauto.dash.mine.MapOptionsStore.load(context)
-            val mapOptions = com.openauto.dash.mine.MapOptionsStore.current.value
-            val directionState = kotlinx.coroutines.flow.MutableStateFlow(false)
-            enableLocation(
-                map, style, context, scope,
-                if (wallpaper) mapView else null,
-                { guidedLineNow.value },
-                { stillNow },
-                mapOptions.carMarkerMode,
-                directionState
-            )
-            // MINE: #16 inside the callback: this style is the loaded one, the only that takes new layers.
-            com.openauto.dash.mine.MapLook.watch(context, scope, map, if (wallpaper) mapView else null, style)
-        }
+        map.getStyle { style -> enableLocation(map, style, context, scope, if (wallpaper) mapView else null, { guidedLineNow.value }) { stillNow } }
     }
 
     Box(modifier = modifier.fillMaxSize()) {
         // A layer of its own: each map frame re-records only this view, not the page over it.
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize().graphicsLayer())
-        com.openauto.dash.mine.MapSkinFrame.Overlay() // MINE: #54 frame the map below its interactive controls.
-        // MINE: #17 back to the car once the camera has been moved away from it.
-        if (!wallpaper) com.openauto.dash.mine.MapCenterButton(
-            mapRef,
-            Modifier.align(Alignment.BottomEnd).padding(10.dp)
-        )
-        // MINE: #23 the whole route on the screen, while there is one, above «Centrar».
-        if (!wallpaper) com.openauto.dash.mine.MapRouteOverviewButton(
-            mapRef,
-            Modifier.align(Alignment.BottomEnd).padding(end = 10.dp, bottom = 60.dp)
-        )
         // The search and route panels belong to the map tile, not to a wallpaper.
         if (!wallpaper) {
             // Destination search bar. Searching from the IME key, the search button
@@ -546,7 +441,7 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
             fun submitSearch() {
                 keyboard?.hide()
                 focusManager.clearFocus()
-                searchPlaces()
+                searchAndRoute()
             }
             val places by PlacesStore.places.collectAsState()
             LaunchedEffect(Unit) { PlacesStore.load(context) }
@@ -555,8 +450,6 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
                 modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-            com.openauto.dash.mine.MapNavigationBanner(Modifier.padding(bottom = 2.dp)) // MINE: #30 current Maps/Waze maneuver on the map widget.
-            com.openauto.dash.mine.MapDestinationControls { // MINE: #30 hide destination selection while external navigation owns the map.
             Surface(
                 color = OverlayBg,
                 shape = DashShape.Medium,
@@ -609,79 +502,9 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
                     }
                 }
             }
-            // Search results list
-            if (searchResults.isNotEmpty()) {
-                Surface(
-                    color = OverlayBg,
-                    shape = DashShape.Medium,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(8.dp)) {
-                        // Dismissed without picking: the typed address stays, so it can be corrected.
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            IconButton(onClick = { searchResults = emptyList() }) {
-                                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.dash_close), tint = Color(0xFF9AA0A6))
-                            }
-                        }
-                        // MINE: #14 the number the driver typed is in none of these: say so, never route somewhere else silently.
-                        val typedNumber = com.openauto.dash.mine.PlaceQuery.typed(query).number
-                        if (typedNumber != null && searchResults.none { com.openauto.dash.mine.PlaceQuery.hasNumber(it.name, typedNumber) }) {
-                            Text(
-                                text = stringResource(R.string.mine_search_number_not_found, typedNumber),
-                                color = Color(0xFFF28B82),
-                                fontSize = 12.sp,
-                                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
-                            )
-                        }
-                        searchResults.forEach { place ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { pickSearchResult(place) }
-                                    .padding(vertical = 8.dp, horizontal = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Filled.LocationOn,
-                                    contentDescription = null,
-                                    tint = Accent,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                // MINE: #14 two lines per result, name over the rest of the address, and a mark when
-                                // the typed house number is not this one.
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = com.openauto.dash.mine.PlaceQuery.title(place.name),
-                                        color = Color.White,
-                                        fontSize = 14.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    val detail = com.openauto.dash.mine.PlaceQuery.detail(place.name)
-                                    val missing = typedNumber != null && !com.openauto.dash.mine.PlaceQuery.hasNumber(place.name, typedNumber)
-                                    Text(
-                                        text = if (missing) {
-                                            val mark = stringResource(R.string.mine_search_no_number)
-                                            if (detail.isEmpty()) mark else "$mark · $detail"
-                                        } else {
-                                            detail
-                                        },
-                                        color = if (missing) Color(0xFFF28B82) else Color(0xFF9AA0A6),
-                                        fontSize = 12.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             // Out of the way once a destination is set: the route is what matters then.
-            if (destination == null && searchResults.isEmpty()) PlaceChips(context, places, onPick = { routeToPlace(it) })
+            if (destination == null) PlaceChips(places, onPick = { routeToPlace(it) })
             }
-            } // MINE: #30 destination controls.
 
             val guiding = guidance
             if (guiding != null) {
@@ -703,35 +526,10 @@ internal fun MapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = f
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // MINE: #14 what Start is about to take: the destination's name, next to the route's figures.
-                        destinationName?.let { name ->
-                            Text(
-                                text = com.openauto.dash.mine.PlaceQuery.title(name),
-                                color = Color.White,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 220.dp)
-                            )
-                        }
                         Text(
                             text = currentInfo ?: currentError ?: stringResource(R.string.info_map_ready),
                             color = if (currentError != null) Color(0xFFF28B82) else Color.White
                         )
-                        // Close button to dismiss error messages
-                        if (currentError != null) {
-                            IconButton(
-                                onClick = { error = null },
-                                modifier = Modifier.size(24.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Close,
-                                    contentDescription = "Cerrar",
-                                    tint = Color(0xFFF28B82),
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                        }
                         if (hasDest) {
                             Button(
                                 onClick = { destination?.let { startGuidance(it) } },
@@ -809,11 +607,7 @@ private fun enableLocation(
     /** The route being followed, if any: the arrow stays on its line. */
     route: () -> RouteProgress? = { null },
     /** Whether the car stands still: a fix that only wanders a few metres then is not worth a camera move. */
-    still: () -> Boolean = { false },
-    /** Car marker mode from settings: SIMPLE, COMPASS, or AUTO. */
-    carMarkerMode: com.openauto.dash.mine.CarMarkerMode = com.openauto.dash.mine.CarMarkerMode.AUTO,
-    /** Mutable state for AUTO mode to switch between NORMAL/GPS dynamically. */
-    isDirectionalMode: kotlinx.coroutines.flow.MutableStateFlow<Boolean>? = null
+    still: () -> Boolean = { false }
 ) {
     if (!hasLocationPerm(context)) return
     val lc = map.locationComponent
@@ -860,43 +654,34 @@ private fun enableLocation(
                 if (byGesture) userZooms[map] = map.cameraPosition.zoom
                 byGesture = false
             }
-            // MINE: #17 any gesture or camera move of ours (route preview, search hit) drops the
-            // component out of tracking mode. The map no longer comes back to the car on a timer:
-            // it stays where the driver left it, and the «Centrar» button takes it back.
-            com.openauto.dash.mine.MapRecentering.watch(map, lc) { followVehicle(lc, wallpaper, null) }
-        }
-        lc.isLocationComponentEnabled = true
-        // Keep the driver's marker choice while using upstream's GPS direction.
-        val initialMode = when (carMarkerMode) {
-            com.openauto.dash.mine.CarMarkerMode.SIMPLE -> RenderMode.NORMAL
-            com.openauto.dash.mine.CarMarkerMode.COMPASS -> RenderMode.GPS
-            com.openauto.dash.mine.CarMarkerMode.AUTO -> RenderMode.NORMAL
-        }
-        lc.renderMode = initialMode
-        // MINE: #35 AUTO mode - use upstream GPS direction only when the heading is reliable.
-        if (carMarkerMode == com.openauto.dash.mine.CarMarkerMode.AUTO) {
-            val directionState = isDirectionalMode ?: kotlinx.coroutines.flow.MutableStateFlow(false)
-            scope.launch {
-                LocationFeed.headingDeg.collect { heading ->
-                    val loc = LocationFeed.location.value
-                    val isReliable = loc != null &&
-                        loc.hasSpeed() &&
-                        loc.speed > 1.39f && // ~5 km/h
-                        loc.hasBearing() &&
-                        (loc.hasAccuracy() && loc.accuracy < 30f || !loc.hasAccuracy())
-                    if (isReliable && !directionState.value) {
-                        directionState.value = true
-                        lc.renderMode = RenderMode.GPS
-                    } else if (!isReliable && directionState.value) {
-                        directionState.value = false
-                        lc.renderMode = RenderMode.NORMAL
+            // Any gesture or programmatic camera move (route preview, search hit)
+            // drops the component out of tracking mode. In a car the map has to
+            // come back to the vehicle by itself, so tracking resumes a few
+            // seconds after the last interruption.
+            var resume: Job? = null
+            lc.addOnCameraTrackingChangedListener(object : OnCameraTrackingChangedListener {
+                override fun onCameraTrackingDismissed() {
+                    resume?.cancel()
+                    resume = scope.launch {
+                        delay(TRACKING_RESUME_MS)
+                        followVehicle(lc, wallpaper, userZooms[map])
                     }
                 }
-            }
+
+                override fun onCameraTrackingChanged(currentMode: Int) {
+                    if (currentMode != CameraMode.NONE) resume?.cancel()
+                }
+            })
         }
+        lc.isLocationComponentEnabled = true
+        // Directional puck; the camera follows position AND heading (map rotates
+        // with the car) at a close zoom with pitch for the driving-nav look.
+        // The arrow takes the GPS heading: a head unit's compass is missing or
+        // sits in a metal dash, and pointed the arrow sideways (Topway TS18).
+        lc.renderMode = RenderMode.GPS
         // With a fix already known (the permission granted later, the style
         // swapped) the camera goes to it now; else the first fix above takes it
-        // there. Through the component either way, a plain animateCamera would
+        // there. Through the component either way: a plain animateCamera would
         // count as a developer move and cancel tracking straight away.
         followVehicle(lc, wallpaper, userZooms[map])
     }
@@ -1057,7 +842,7 @@ private fun hasLocationPerm(context: Context): Boolean =
  * tap shows the route, moving or not, where typing has to wait for a stop.
  */
 @Composable
-private fun PlaceChips(context: Context, places: Places, onPick: (Place) -> Unit) {
+private fun PlaceChips(places: Places, onPick: (Place) -> Unit) {
     val home = stringResource(R.string.places_home)
     val work = stringResource(R.string.places_work)
     val chips = remember(places, home, work) {
@@ -1072,11 +857,6 @@ private fun PlaceChips(context: Context, places: Places, onPick: (Place) -> Unit
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         chips.forEach { (icon, label, place) ->
-            // MINE: #36 the last destinations can be cleared one at a time; home and work cannot.
-            val isRecent = icon == Icons.Filled.History
-            val dismiss = if (isRecent) {
-                { _: Place -> com.openauto.dash.PlacesStore.forgetRecent(context, place) }
-            } else null
             Surface(onClick = { onPick(place) }, color = OverlayBg, shape = DashShape.Pill) {
                 Row(
                     modifier = Modifier.heightIn(min = DashSize.TouchPrimary).padding(horizontal = 18.dp),
@@ -1085,55 +865,28 @@ private fun PlaceChips(context: Context, places: Places, onPick: (Place) -> Unit
                     Icon(icon, contentDescription = null, tint = Accent, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(label, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 220.dp))
-                    if (dismiss != null) {
-                        Spacer(Modifier.width(6.dp))
-                        IconButton(onClick = { dismiss(place) }, modifier = Modifier.size(20.dp)) {
-                            Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.places_forget), tint = Color(0xFF9AA0A6))
-                        }
-                    }
                 }
             }
         }
     }
 }
 
-/** Meters around each pin to snap onto a road (parked off-street, building centroid). */
-private const val SNAP_RADIUS_M = 200
-
-/** Calculates distance in km between two points using Haversine formula. */
-private fun calculateDistanceKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
-    val R = 6371.0 // Earth's radius in km
-    val dLat = Math.toRadians(lat2 - lat1)
-    val dLon = Math.toRadians(lon2 - lon1)
-    val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-            Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
-            Math.sin(dLon / 2) * Math.sin(dLon / 2)
-    val c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-    return R * c
-}
-
 /** Fetches a driving route from a free Valhalla server (OSRM-format response). */
 internal fun valhallaRoute(origin: Point, dest: Point, language: String): DirectionsResponse {
-    fun loc(lon: Double, lat: Double) = mapOf(
-        "lon" to lon, "lat" to lat, "type" to "break", "radius" to SNAP_RADIUS_M
-    )
     val body = mapOf(
         "format" to "osrm",
         "costing" to "auto",
         "banner_instructions" to true,
         "voice_instructions" to true,
         "language" to language,
-        // Top-level units (directions_options is deprecated and some servers reject it).
-        "units" to if (Units.current.value.imperial) "miles" else "kilometers",
-        "locations" to listOf(loc(origin.longitude(), origin.latitude()), loc(dest.longitude(), dest.latitude()))
+        // The spoken and written instructions in the driver's unit; the route's own figures stay in metres.
+        "directions_options" to mapOf("units" to if (Units.current.value.imperial) "miles" else "kilometers"),
+        "locations" to listOf(
+            mapOf("lon" to origin.longitude(), "lat" to origin.latitude(), "type" to "break"),
+            mapOf("lon" to dest.longitude(), "lat" to dest.latitude(), "type" to "break")
+        )
     )
-    // MINE: #25 the same request, asking for alternative routes unless the driver turned them off.
-    val json = com.openauto.dash.mine.AlternativeRoutes.body(
-        Gson().toJson(body),
-        com.openauto.dash.mine.MapOptionsStore.current.value.alternatives // MINE: #25
-    )
-    android.util.Log.d("MapLibrePanel", "Routing request: origin=(${origin.latitude()},${origin.longitude()}) dest=(${dest.latitude()},${dest.longitude()})")
-    android.util.Log.d("MapLibrePanel", "Request body: $json")
+    val json = Gson().toJson(body)
     val routingUrl = MapServers.current.value.routing
     val request = Request.Builder()
         .header("User-Agent", USER_AGENT)
@@ -1141,11 +894,7 @@ internal fun valhallaRoute(origin: Point, dest: Point, language: String): Direct
         .post(json.toRequestBody("application/json; charset=utf-8".toMediaType()))
         .build()
     Http.client.newCall(request).execute().use { resp ->
-        if (!resp.isSuccessful) {
-            val errBody = resp.body?.string().orEmpty()
-            android.util.Log.e("MapLibrePanel", "Routing failed: HTTP ${resp.code} - Response: $errBody")
-            error(valhallaFailure(resp.code, errBody))
-        }
+        if (!resp.isSuccessful) error("HTTP ${resp.code}")
         val rb = resp.body?.string() ?: error("Empty routing response")
         // Valhalla doesn't echo the request back, and the navigation refuses a
         // route without it (its spoken turns need voice and banner instructions).
@@ -1163,20 +912,6 @@ internal fun valhallaRoute(origin: Point, dest: Point, language: String): Direct
         val parsed = DirectionsResponse.fromJson(rb)
         return parsed.copy(routes = parsed.routes.map { it.copy(routeOptions = options) })
     }
-}
-
-/**
- * Valhalla's refusal, for the map's error line: its own message when the body
- * has one (DistanceExceeded, NoSegment, …), else just the HTTP status.
- */
-internal fun valhallaFailure(code: Int, body: String): String {
-    val detail = runCatching {
-        val o = com.google.gson.JsonParser.parseString(body).asJsonObject
-        sequenceOf("message", "error").mapNotNull { key ->
-            o.get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotEmpty() }
-        }.firstOrNull()
-    }.getOrNull()
-    return if (detail != null) "$detail (HTTP $code)" else "HTTP $code"
 }
 
 private fun formatEta(context: Context, distanceMeters: Double?, durationSeconds: Double?): String {

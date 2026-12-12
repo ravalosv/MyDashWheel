@@ -1,3 +1,5 @@
 <resources>
+    <string name="mine_widgets_category">Saját widgetek</string>
+    <string name="mine_map_catalog_title">Saját térkép</string>
     <string name="mine_apps_widget_blurb">Érintse meg az alkalmazáslista megnyitásához</string>
 </resources>

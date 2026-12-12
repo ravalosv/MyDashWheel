@@ -143,7 +143,7 @@ object ClusterLayouts {
         BuiltinKind.RADIOS, BuiltinKind.UNIT_LIGHT, BuiltinKind.RADIO_PRESETS, BuiltinKind.HOME_WORK,
         BuiltinKind.SHARE_ETA, BuiltinKind.VOICE_NOTES, BuiltinKind.QUICK_SWITCHES,
         BuiltinKind.WIFI_NETWORKS, BuiltinKind.BT_DEVICES, BuiltinKind.PARKING_TIMER, BuiltinKind.FUEL_LOG,
-        BuiltinKind.MINE_CLOCK_DATE // MINE: #56
+        BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_MAP // MINE: #56 #59
     )
 
     /** The live pictures: the 3D map and an app's copy. Drawn as they are, without designs. */
