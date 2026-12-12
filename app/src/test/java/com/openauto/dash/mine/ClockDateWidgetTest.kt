@@ -16,10 +16,10 @@ import org.junit.Test
 
 class ClockDateWidgetTest {
     @Test
-    fun widgetIsOfferedInInfoWithWideDefaultAndReadableMinimum() {
+    fun widgetIsOfferedInMineWithWideDefaultAndReadableMinimum() {
         val kind = BuiltinKind.MINE_CLOCK_DATE
         assertTrue(kind.offered)
-        assertEquals(WidgetCategory.INFO, kind.category)
+        assertEquals(WidgetCategory.MINE, kind.category)
         assertFalse(kind in ClusterLayouts.KINDS)
         assertEquals(5, kind.coarseW)
         assertEquals(1, kind.coarseH)

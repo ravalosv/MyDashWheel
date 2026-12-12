@@ -18,7 +18,6 @@ import com.openauto.dash.NavHandoff
 import com.openauto.dash.PlaceSearch
 import com.openauto.dash.Polyline
 import com.openauto.dash.RouteProgress
-import com.openauto.dash.valhallaRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -156,7 +155,7 @@ internal fun HandedOffRouteOnMap(map: MapLibreMap?, navRoute: NavigationMapRoute
                     lastRequest = now
                     val route = withContext(Dispatchers.IO) {
                         runCatching {
-                            valhallaRoute(
+                            mineValhallaRoute(
                                 Point.fromLngLat(fix.longitude, fix.latitude),
                                 to,
                                 language

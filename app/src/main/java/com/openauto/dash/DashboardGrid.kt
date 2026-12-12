@@ -414,7 +414,7 @@ private suspend fun PointerInputScope.detectPageHold(items: () -> List<Dashboard
 /** A tile whose content takes every touch (an app, a map, a system widget): a hold on it is the app's. */
 private fun DashboardItem.takesEveryTouch(): Boolean = when (this) {
     is DashboardItem.AppWindow, is DashboardItem.SystemWidget -> true
-    is DashboardItem.BuiltinWidget -> kind == BuiltinKind.NAVMAP || kind == BuiltinKind.MAPS_INSIDE || kind == BuiltinKind.PIP_ANCHOR
+    is DashboardItem.BuiltinWidget -> kind == BuiltinKind.NAVMAP || kind == BuiltinKind.MINE_MAP || kind == BuiltinKind.MAPS_INSIDE || kind == BuiltinKind.PIP_ANCHOR // MINE: #59
     else -> false
 }
 
@@ -808,11 +808,21 @@ internal fun TileContent(
                 // MapLibre's native renderer segfaults on the emulator's software GL.
                 EditPlaceholder(icon = Icons.Filled.Navigation, label = stringResource(R.string.dash_map_needs_gpu), hint = if (isEmulator) stringResource(R.string.dash_not_on_emulator) else "")
             } else Box(
-                modifier = Modifier.fillMaxSize().then(com.openauto.dash.mine.MapSkinFrame.background()) // MINE: #54
+                modifier = Modifier.fillMaxSize().background(DashColors.Card)
             ) {
-                com.openauto.dash.mine.MapSkinFrame.Tile { MapLibrePanel(modifier = Modifier.fillMaxSize()) } // MINE: #54
-                // MINE: #30 MapLibrePanel owns the navigation banner; do not overlay a second one.
+                MapLibrePanel(modifier = Modifier.fillMaxSize())
+                val nav by NavDirections.state.collectAsState()
+                if (nav.active) {
+                    DirectionsBanner(nav = nav, modifier = Modifier.align(Alignment.TopCenter).padding(horizontal = 10.dp, vertical = 10.dp))
+                }
             }
+            BuiltinKind.MINE_MAP -> if (editing) { // MINE: #59
+                EditPlaceholder(icon = Icons.Filled.Navigation, label = BuiltinKind.MINE_MAP.label) // MINE: #59
+            } else if (!gpuOk) { // MINE: #59
+                EditPlaceholder(icon = Icons.Filled.Navigation, label = stringResource(R.string.dash_map_needs_gpu), hint = if (isEmulator) stringResource(R.string.dash_not_on_emulator) else "") // MINE: #59
+            } else Box(modifier = Modifier.fillMaxSize().then(com.openauto.dash.mine.MapSkinFrame.background())) { // MINE: #59
+                com.openauto.dash.mine.MapSkinFrame.Tile { com.openauto.dash.mine.MineMapLibrePanel(modifier = Modifier.fillMaxSize()) } // MINE: #54 #59
+            } // MINE: #59
             BuiltinKind.NAVIGATION, BuiltinKind.MEDIA, BuiltinKind.TELEMETRY,
             BuiltinKind.RANGE, BuiltinKind.SPEED_HUD, BuiltinKind.CLOCK, BuiltinKind.WEATHER,
             BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_APPS -> // MINE: #56 #57

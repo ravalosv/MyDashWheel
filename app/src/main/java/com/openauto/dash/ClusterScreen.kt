@@ -203,7 +203,7 @@ internal fun ClusterPageBody(
 @Composable
 private fun ClusterMap() {
     Box(Modifier.fillMaxSize().clip(DashShape.Medium).background(LocalClusterPalette.current.Card)) {
-        MapLibrePanel(Modifier.fillMaxSize(), wallpaper = true)
+        com.openauto.dash.mine.MineMapLibrePanel(Modifier.fillMaxSize(), wallpaper = true) // MINE: #59
         val nav by NavDirections.state.collectAsState()
         if (nav.active) {
             DirectionsBanner(nav = nav, modifier = Modifier.align(Alignment.TopCenter).padding(10.dp))

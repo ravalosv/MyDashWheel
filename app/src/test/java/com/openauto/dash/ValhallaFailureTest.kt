@@ -1,5 +1,6 @@
 package com.openauto.dash
 
+import com.openauto.dash.mine.mineValhallaFailure
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -10,7 +11,7 @@ class ValhallaFailureTest {
     fun osrmStyleMessageIsKeptWithTheStatus() {
         assertEquals(
             "Path distance exceeds the max distance limit. (HTTP 400)",
-            valhallaFailure(400, """{"code":"DistanceExceeded","message":"Path distance exceeds the max distance limit."}""")
+            mineValhallaFailure(400, """{"code":"DistanceExceeded","message":"Path distance exceeds the max distance limit."}""")
         )
     }
 
@@ -18,13 +19,13 @@ class ValhallaFailureTest {
     fun nativeStyleErrorIsKeptWithTheStatus() {
         assertEquals(
             "Failed to parse json request (HTTP 400)",
-            valhallaFailure(400, """{"error_code":100,"error":"Failed to parse json request","status_code":400}""")
+            mineValhallaFailure(400, """{"error_code":100,"error":"Failed to parse json request","status_code":400}""")
         )
     }
 
     @Test
     fun blankOrUnreadableBodiesFallBackToTheStatusAlone() {
-        assertEquals("HTTP 503", valhallaFailure(503, ""))
-        assertEquals("HTTP 400", valhallaFailure(400, "not-json"))
+        assertEquals("HTTP 503", mineValhallaFailure(503, ""))
+        assertEquals("HTTP 400", mineValhallaFailure(400, "not-json"))
     }
 }

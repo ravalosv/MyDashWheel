@@ -423,7 +423,7 @@ internal fun PagePreview(
     }
 }
 
-private val MAP_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.MAPS_INSIDE, BuiltinKind.PIP_ANCHOR)
+private val MAP_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP, BuiltinKind.MAPS_INSIDE, BuiltinKind.PIP_ANCHOR) // MINE: #59
 
 /** A tile a preview shows by its stand-in: it would open an app, host a widget or start a 3D view. */
 internal fun DashboardItem.standsIn(): Boolean = when (this) {

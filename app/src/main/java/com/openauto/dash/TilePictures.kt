@@ -16,7 +16,7 @@ internal fun DrawScope.drawTile(item: DashboardItem, origin: Offset, pw: Float, 
     val ch = ph / GRID_ROWS
     val inset = 1f
     val color = when (item) {
-        is DashboardItem.BuiltinWidget -> colors.of(item.kind.category)
+        is DashboardItem.BuiltinWidget -> colors.of(com.openauto.dash.mine.previewCategory(item.kind)) // MINE: #58
         else -> colors.dock
     }
     drawRoundRect(
@@ -36,6 +36,7 @@ internal class TileColors(
     val dock: Color
 ) {
     fun of(category: WidgetCategory) = when (category) {
+        WidgetCategory.MINE -> apps // MINE: #58
         WidgetCategory.NAVIGATION -> navigation
         WidgetCategory.DRIVING -> driving
         WidgetCategory.VEHICLE -> vehicle

@@ -47,7 +47,7 @@ private const val REFRESH_MS = 5 * 60_000L
 /** Minutes of driving from [from] to [to] by the free routing server; null when it can't be had. */
 private suspend fun minutesTo(context: Context, fromLat: Double, fromLng: Double, to: Place): Int? = withContext(Dispatchers.IO) {
     runCatching {
-        valhallaRoute(Point.fromLngLat(fromLng, fromLat), Point.fromLngLat(to.lng, to.lat), InAppNav.locale(context).language)
+        com.openauto.dash.mine.mineValhallaRoute(Point.fromLngLat(fromLng, fromLat), Point.fromLngLat(to.lng, to.lat), InAppNav.locale(context).language) // MINE: #59
             .routes.firstOrNull()?.duration?.let { (it / 60).toInt() }
     }.getOrNull()
 }

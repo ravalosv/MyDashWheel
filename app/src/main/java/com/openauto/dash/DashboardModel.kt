@@ -11,6 +11,7 @@ import kotlin.math.abs
 
 /** Sections of the "Add widget" catalogue; [titleRes] is the section heading. */
 enum class WidgetCategory(@StringRes val titleRes: Int) {
+    MINE(R.string.mine_widgets_category), // MINE: #58
     DRIVING(R.string.apps_category_driving),
     NAVIGATION(R.string.apps_category_navigation),
     VEHICLE(R.string.apps_category_vehicle),
@@ -35,6 +36,7 @@ enum class BuiltinKind(
     val coarseH: Int = 3
 ) {
     NAVMAP(R.string.apps_kind_navmap, WidgetCategory.NAVIGATION, R.string.apps_kind_navmap_blurb),
+    MINE_MAP(R.string.mine_map_catalog_title, WidgetCategory.MINE, R.string.apps_kind_navmap_blurb), // MINE: #59
     NAVIGATION(R.string.apps_kind_navigation, WidgetCategory.NAVIGATION, R.string.apps_kind_navigation_blurb, 4, 3),
     PIP_ANCHOR(R.string.apps_kind_pip_anchor, WidgetCategory.NAVIGATION, R.string.apps_kind_pip_anchor_blurb, 4, 3),
     // Google Maps itself inside the tile, where the firmware grants system permissions (EmbeddedApp.kt).
@@ -52,7 +54,7 @@ enum class BuiltinKind(
     GFORCE(R.string.apps_kind_gforce, WidgetCategory.DRIVING, R.string.apps_kind_gforce_blurb, 4, 2),
     PARKING(R.string.apps_kind_parking, WidgetCategory.NAVIGATION, R.string.apps_kind_parking_blurb, 4, 2),
     CLOCK(R.string.apps_kind_clock, WidgetCategory.INFO, R.string.apps_kind_clock_blurb, 3, 2),
-    MINE_CLOCK_DATE(R.string.mine_clock_date, WidgetCategory.INFO, R.string.mine_clock_date_blurb, 5, 1), // MINE: #56
+    MINE_CLOCK_DATE(R.string.mine_clock_date, WidgetCategory.MINE, R.string.mine_clock_date_blurb, 5, 1), // MINE: #56 #58
     WEATHER(R.string.apps_kind_weather, WidgetCategory.INFO, R.string.apps_kind_weather_blurb, 4, 2),
     CALENDAR(R.string.apps_kind_calendar, WidgetCategory.INFO, R.string.apps_kind_calendar_blurb, 4, 3),
     QUICK_DIAL(R.string.apps_kind_quick_dial, WidgetCategory.INFO, R.string.apps_kind_quick_dial_blurb, 4, 2),
@@ -75,7 +77,7 @@ enum class BuiltinKind(
     TYRES(R.string.car_kind_tyres, WidgetCategory.VEHICLE, R.string.car_kind_tyres_blurb, 4, 3),
     // The dashboard bar: dashboards and apps, one tap each, as in the Canvas rail (CanvasTabs.kt).
     DASH_BAR(R.string.apps_kind_dash_bar, WidgetCategory.APPS, R.string.apps_kind_dash_bar_blurb, 1, 5),
-    MINE_APPS(R.string.apps_tab_apps, WidgetCategory.APPS, R.string.mine_apps_widget_blurb, 2, 2), // MINE: #57
+    MINE_APPS(R.string.apps_tab_apps, WidgetCategory.MINE, R.string.mine_apps_widget_blurb, 2, 2), // MINE: #57 #58
     // The head unit's CPU, memory, temperature and busiest apps (HeadUnitMonitor.kt).
     HEAD_UNIT(R.string.monitor_kind, WidgetCategory.INFO, R.string.monitor_kind_blurb, 4, 3),
     // The gear engaged, from reverse and the revs against the speed (GearEstimator.kt).
@@ -345,7 +347,7 @@ fun BuiltinKind.coarseMinSize(): Pair<Int, Int> = when (this) {
     BuiltinKind.CALENDAR, BuiltinKind.NOTIFICATIONS, BuiltinKind.QUICK_DIAL, BuiltinKind.FUEL_PRICES, BuiltinKind.WIFI_NETWORKS,
     BuiltinKind.BT_DEVICES, BuiltinKind.FUEL_LOG, BuiltinKind.RADIO_PRESETS, BuiltinKind.VOICE_NOTES, BuiltinKind.CAN_MON,
     BuiltinKind.SHARE_ETA, BuiltinKind.DRIVE_HISTORY -> 3 to 2
-    BuiltinKind.NAVMAP, BuiltinKind.MAPS_INSIDE, BuiltinKind.PIP_ANCHOR, BuiltinKind.DRAWN_ROAD -> 3 to 3
+    BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP, BuiltinKind.MAPS_INSIDE, BuiltinKind.PIP_ANCHOR, BuiltinKind.DRAWN_ROAD -> 3 to 3 // MINE: #59
     // The car in 3D: a smaller one is too small to turn or read.
     BuiltinKind.CAR_3D -> 3 to 2
     BuiltinKind.DASH_BAR -> 1 to 3

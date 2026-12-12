@@ -253,6 +253,7 @@ private fun WidgetsTab(
     // Kinds already on a dashboard say so, so nothing is added twice by mistake.
     val placed by DashboardStore.placedKinds.collectAsState()
     val extras = (category == null || category == WidgetCategory.APPS) && query.isEmpty()
+    val mineBar = com.openauto.dash.mine.showVerticalBar(category, query) // MINE: #58
     // The launch bar's preview holds a few of the installed apps, so it reads as a bar and not an empty strip.
     val sampleBar = remember(apps) { DashboardItem.LaunchBar(packages = apps.take(5).map { it.packageName }) }
     // MINE: #34 vertical launch bar preview
@@ -281,12 +282,6 @@ private fun WidgetsTab(
                     tileAspect(sampleBar.w, sampleBar.h), onClick = onPickLaunchBar
                 ) { previewTile(sampleBar) }
             }
-            item(key = "vbar") { // MINE: #34
-                WidgetCard(
-                    stringResource(R.string.apps_kind_vertical_launch_bar), stringResource(R.string.apps_kind_vertical_launch_bar_blurb),
-                    tileAspect(sampleVBar.w, sampleVBar.h), onClick = { onPickVerticalLaunchBar() }
-                ) { previewTile(sampleVBar) }
-            }
             item(key = "system") {
                 // A system widget has no face of its own until one is picked from the list.
                 WidgetCard(
@@ -295,20 +290,31 @@ private fun WidgetsTab(
                 ) { IconPreview(Icons.Filled.Widgets) }
             }
         }
+        val mineBarCard: () -> Unit = { // MINE: #34 #58
+            item(key = "vbar") { // MINE: #58
+                WidgetCard( // MINE: #58
+                    stringResource(R.string.apps_kind_vertical_launch_bar), stringResource(R.string.apps_kind_vertical_launch_bar_blurb), // MINE: #58
+                    tileAspect(sampleVBar.w, sampleVBar.h), onClick = { onPickVerticalLaunchBar() } // MINE: #58
+                ) { previewTile(sampleVBar) } // MINE: #58
+            } // MINE: #58
+        } // MINE: #58
         if (category == null) {
             // "All": the catalogue in sections, one per category, each under its title;
             // a search keeps the sections it still has something in.
             WidgetCategory.entries.forEach { c ->
                 val inSection = kinds.filter { it.category == c }
                 val withExtras = extras && c == WidgetCategory.APPS
-                if (inSection.isEmpty() && !withExtras) return@forEach
+                val withMineBar = mineBar && c == WidgetCategory.MINE // MINE: #58
+                if (inSection.isEmpty() && !withExtras && !withMineBar) return@forEach // MINE: #58
                 item(key = "section:${c.name}", span = { GridItemSpan(maxLineSpan) }) { SectionTitle(stringResource(c.titleRes)) }
                 kindCards(inSection)
                 if (withExtras) extraCards()
+                if (withMineBar) mineBarCard() // MINE: #58
             }
         } else {
             kindCards(kinds)
             if (extras) extraCards()
+            if (mineBar) mineBarCard() // MINE: #58
         }
     }
 }
