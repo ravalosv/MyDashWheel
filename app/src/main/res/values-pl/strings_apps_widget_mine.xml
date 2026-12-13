@@ -1,5 +1,8 @@
 <resources>
     <string name="mine_widgets_category">Moje widżety</string>
     <string name="mine_map_catalog_title">Moja mapa</string>
+    <string name="mine_map_hide_search_places">Szukaj i miejsca</string>
+    <string name="mine_map_hide_search_places_on">Ukryte</string>
+    <string name="mine_map_hide_search_places_off">Widoczne</string>
     <string name="mine_apps_widget_blurb">Dotknij, aby otworzyć listę aplikacji</string>
 </resources>
