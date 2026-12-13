@@ -167,7 +167,8 @@ internal fun TilePanel(
     /** Moves the tile by whole cells, across then down. */
     onNudge: (Int, Int) -> Unit = { _, _ -> },
     /** Grows (or shrinks) the tile by whole cells, across then down. */
-    onResize: (Int, Int) -> Unit = { _, _ -> }
+    onResize: (Int, Int) -> Unit = { _, _ -> },
+    onHideSearchAndPlaces: (Boolean) -> Unit = {} // MINE: #61
 ) {
     val upright = side == PanelSide.TOP || side == PanelSide.BOTTOM
     // Short pages: the side panel has widened to hold the shelf beside the controls.
@@ -229,7 +230,7 @@ internal fun TilePanel(
                         modifier = Modifier.width(220.dp).verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Controls(item, stacked = true, onZoom, onRemove, barActions)
+                        Controls(item, stacked = true, onZoom, onRemove, barActions, onHideSearchAndPlaces) // MINE: #61
                     }
                 }
             } else {
@@ -237,7 +238,7 @@ internal fun TilePanel(
                     designs(Modifier.weight(1f))
                     HorizontalDivider(color = DashColors.Line)
                 }
-                Controls(item, stacked = false, onZoom, onRemove, barActions)
+                Controls(item, stacked = false, onZoom, onRemove, barActions, onHideSearchAndPlaces) // MINE: #61
             }
         }
       }
@@ -256,7 +257,8 @@ private fun ColumnScope.Controls(
     stacked: Boolean,
     onZoom: (Float) -> Unit,
     onRemove: () -> Unit,
-    barActions: (@Composable () -> Unit)?
+    barActions: (@Composable () -> Unit)?,
+    onHideSearchAndPlaces: (Boolean) -> Unit // MINE: #61
 ) {
     if (item.canZoom(rememberInsideAllowed())) {
         if (stacked) {
@@ -271,6 +273,9 @@ private fun ColumnScope.Controls(
         // A window has the screen's own size: zoomed, the app moves inside the tile.
         if (item is DashboardItem.AppWindow && !item.inside) PanelLabel(stringResource(R.string.zoom_window_inside))
     }
+    if (item is DashboardItem.BuiltinWidget && item.kind == BuiltinKind.MINE_MAP) { // MINE: #61
+        com.openauto.dash.mine.MineMapHideSearchPlacesSwitch(item.hideSearchAndPlaces, onHideSearchAndPlaces) // MINE: #61
+    } // MINE: #61
     // An app stuck on its tile (a splash that never goes, a map that stopped):
     // closed and opened afresh there, rather than taken full screen to wake it.
     if (item is DashboardItem.AppWindow && item.inside && EmbeddedApp.holds(item.packageName) &&
@@ -388,7 +393,14 @@ private fun BareSwitch(bare: Boolean, onBare: (Boolean) -> Unit) = FrameSwitch(
 
 /** One of the Layer tab's switches: its icon, its name and a line on what it means, then the switch. */
 @Composable
-private fun FrameSwitch(icon: ImageVector, title: String, detail: String, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun FrameSwitch(
+    icon: ImageVector,
+    title: String,
+    detail: String,
+    on: Boolean,
+    onChange: (Boolean) -> Unit,
+    titleMaxLines: Int = 1 // MINE: #61
+) { // MINE: #61
     val tap = rememberTapFeedback()
     Row(
         modifier = Modifier
@@ -402,7 +414,7 @@ private fun FrameSwitch(icon: ImageVector, title: String, detail: String, on: Bo
         Icon(icon, contentDescription = null, tint = if (on) DashColors.Accent else DashColors.TextSecondary, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = titleMaxLines, overflow = TextOverflow.Ellipsis) // MINE: #61
             Text(
                 detail,
                 color = DashColors.TextSecondary, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis

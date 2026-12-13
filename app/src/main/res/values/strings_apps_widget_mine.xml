@@ -1,5 +1,8 @@
 <resources>
     <string name="mine_widgets_category">My widgets</string>
     <string name="mine_map_catalog_title">My map</string>
+    <string name="mine_map_hide_search_places">Search and places</string>
+    <string name="mine_map_hide_search_places_on">Hidden</string>
+    <string name="mine_map_hide_search_places_off">Visible</string>
     <string name="mine_apps_widget_blurb">Tap to open the app drawer</string>
 </resources>

@@ -1,5 +1,8 @@
 <resources>
     <string name="mine_widgets_category">Mes widgets</string>
     <string name="mine_map_catalog_title">Ma carte</string>
+    <string name="mine_map_hide_search_places">Recherche et lieux</string>
+    <string name="mine_map_hide_search_places_on">Masqués</string>
+    <string name="mine_map_hide_search_places_off">Visibles</string>
     <string name="mine_apps_widget_blurb">Touchez pour ouvrir la liste des applications</string>
 </resources>

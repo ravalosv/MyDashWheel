@@ -1,5 +1,8 @@
 <resources>
     <string name="mine_widgets_category">Widgetlarım</string>
     <string name="mine_map_catalog_title">Haritam</string>
+    <string name="mine_map_hide_search_places">Ara ve yerler</string>
+    <string name="mine_map_hide_search_places_on">Gizli</string>
+    <string name="mine_map_hide_search_places_off">Görünür</string>
     <string name="mine_apps_widget_blurb">Uygulama listesini açmak için dokunun</string>
 </resources>

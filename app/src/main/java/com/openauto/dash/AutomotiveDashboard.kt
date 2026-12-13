@@ -1833,6 +1833,11 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
                         onLayer = { toFront -> layerTile(page, index, toFront) },
                         onNudge = { dx, dy -> moveCell(page, index, tile.x + dx, tile.y + dy) },
                         onResize = { dw, dh -> resizeCell(page, index, tile.w + dw, tile.h + dh) },
+                        onHideSearchAndPlaces = { hidden -> // MINE: #61
+                            widget?.takeIf { it.kind == BuiltinKind.MINE_MAP }?.let { // MINE: #61
+                                updateItem(page, index, it.copy(hideSearchAndPlaces = hidden)) // MINE: #61
+                            } // MINE: #61
+                        }, // MINE: #61
                         barActions = if (widget?.kind == BuiltinKind.DASH_BAR) {
                             {
                                 DashBarPanelActions(
