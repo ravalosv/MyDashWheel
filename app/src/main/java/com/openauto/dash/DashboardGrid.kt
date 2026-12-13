@@ -827,6 +827,7 @@ internal fun TileContent(
             BuiltinKind.RANGE, BuiltinKind.SPEED_HUD, BuiltinKind.CLOCK, BuiltinKind.WEATHER,
             BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_APPS -> // MINE: #56 #57
                 StandardSkinnedTile(item, env)
+            BuiltinKind.MINE_MEDIA -> StandardSkinnedTile(item, env) // MINE: #60
             BuiltinKind.OBD_DTC -> ObdDtcCard(
                 connection = obdConnection.value,
                 onConnect = onConnectObd,

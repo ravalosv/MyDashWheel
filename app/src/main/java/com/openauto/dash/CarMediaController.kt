@@ -35,7 +35,8 @@ data class MediaState(
      * radio: live, with no length); empty otherwise. Already on the second
      * line, after the artist ([withStation]).
      */
-    val station: String = ""
+    val station: String = "",
+    val sourcePackage: String = "" // MINE: #60
 )
 
 /**
@@ -327,7 +328,8 @@ class CarMediaController(private val context: Context) {
             // The unit's Bluetooth app names the track but has no cover: the phone's, where it sent one.
             artwork = artworkFor(track, metadata?.artwork())
                 ?: HeadUnitMedia.phone?.art?.takeIf { controller.packageName == HeadUnitMedia.BT_PACKAGE },
-            station = station
+            station = station,
+            sourcePackage = controller.packageName.orEmpty() // MINE: #60
         ))
     }
 
@@ -447,7 +449,7 @@ class CarMediaController(private val context: Context) {
         if (stockShown == null) return false
         emptySince = 0L
         main.removeCallbacks(emptyRecheck)
-        _mediaState.value = state!!
+        _mediaState.value = state!!.copy(sourcePackage = stockShown.orEmpty()) // MINE: #60
         return true
     }
 

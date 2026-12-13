@@ -282,6 +282,7 @@ internal fun StandardSkinnedTile(item: DashboardItem, env: SkinTileEnv) {
             BuiltinKind.TELEMETRY -> ObdCard(env.obdConnection, env.onConnectObd, env.onPickDevice, full)
             BuiltinKind.SPEED_HUD -> SpeedHudCard(full)
             BuiltinKind.MEDIA -> MediaCard(env.mediaState, env.mediaController, env.hasMediaAccess, env.context, full)
+            BuiltinKind.MINE_MEDIA -> com.openauto.dash.mine.MineMediaCard(env.mediaState, env.mediaController, env.hasMediaAccess, env.context, full) // MINE: #60
             BuiltinKind.NAVIGATION -> DirectionsCard(env.hasMediaAccess, env.context, full)
             BuiltinKind.CLOCK -> ClockCard(full)
             BuiltinKind.MINE_CLOCK_DATE -> com.openauto.dash.mine.ClockDateWidget(full, item.frame.opacity) // MINE: #56
