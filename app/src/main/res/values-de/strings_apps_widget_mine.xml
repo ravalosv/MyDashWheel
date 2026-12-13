@@ -1,5 +1,8 @@
 <resources>
     <string name="mine_widgets_category">Meine Widgets</string>
     <string name="mine_map_catalog_title">Meine Karte</string>
+    <string name="mine_map_hide_search_places">Suche und Orte</string>
+    <string name="mine_map_hide_search_places_on">Ausgeblendet</string>
+    <string name="mine_map_hide_search_places_off">Sichtbar</string>
     <string name="mine_apps_widget_blurb">Tippen, um die App-Übersicht zu öffnen</string>
 </resources>

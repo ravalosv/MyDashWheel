@@ -217,7 +217,8 @@ sealed interface DashboardItem {
         override val w: Int = 5 * GRID_SCALE, override val h: Int = 3 * GRID_SCALE,
         val design: WidgetDesign = WidgetDesign.STANDARD,
         override val zoom: Float = 1f,
-        override val frame: TileFrame = TileFrame.NONE
+        override val frame: TileFrame = TileFrame.NONE,
+        val hideSearchAndPlaces: Boolean = false // MINE: #61
     ) : DashboardItem
 
     data class SystemWidget(
@@ -1155,6 +1156,7 @@ object DashboardStore {
                     .apply { put("lm", labelMode.name) } // MINE: #34
             is DashboardItem.BuiltinWidget -> JSONObject().put("t", "builtin").put("k", kind.name)
                 .apply { if (design != WidgetDesign.STANDARD) put("d", design.name) }
+                .apply { if (kind == BuiltinKind.MINE_MAP && hideSearchAndPlaces) put("hsp", true) } // MINE: #61
             is DashboardItem.SystemWidget -> JSONObject().put("t", "widget").put("id", appWidgetId)
             is DashboardItem.AppWindow -> JSONObject().put("t", "appwin").put("pkg", packageName)
                 .apply { if (inside) put("in", true) }
@@ -1232,7 +1234,7 @@ object DashboardStore {
             // Default span comes from the kind (a clock is 3x2, a map 5x3), so a
             // legacy tile without coordinates is re-flowed at its proper size.
             "builtin" -> runCatching { BuiltinKind.valueOf(optString("k")) }.getOrNull()
-                ?.let { place(DashboardItem.BuiltinWidget(it, w = it.defaultW, h = it.defaultH, design = WidgetDesign.fromName(optString("d")))) }
+                ?.let { place(DashboardItem.BuiltinWidget(it, w = it.defaultW, h = it.defaultH, design = WidgetDesign.fromName(optString("d")), hideSearchAndPlaces = optBoolean("hsp", false))) } // MINE: #61
             "widget" -> optInt("id", -1).takeIf { it != -1 }
                 ?.let { place(DashboardItem.SystemWidget(it)) }
             "appwin" -> optString("pkg").takeIf { it.isNotBlank() }

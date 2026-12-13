@@ -1,5 +1,8 @@
 <resources>
     <string name="mine_widgets_category">Mano valdikliai</string>
     <string name="mine_map_catalog_title">Mano žemėlapis</string>
+    <string name="mine_map_hide_search_places">Paieška ir vietos</string>
+    <string name="mine_map_hide_search_places_on">Paslėpta</string>
+    <string name="mine_map_hide_search_places_off">Matoma</string>
     <string name="mine_apps_widget_blurb">Palieskite, kad atidarytumėte programų sąrašą</string>
 </resources>

@@ -142,7 +142,11 @@ private val OverlayBg = Color(0xE6141518)
  * the lower part of the screen, and at most [WALLPAPER_FPS] frames a second.
  */
 @Composable
-internal fun MineMapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean = false) {
+internal fun MineMapLibrePanel(
+    modifier: Modifier = Modifier,
+    wallpaper: Boolean = false,
+    hideSearchAndPlaces: Boolean = false // MINE: #61
+) {
     // Typing a destination waits until the car has stopped (the drive lock).
     val moving = LocalDriveLock.current.moving
     val context = LocalContext.current
@@ -558,7 +562,7 @@ internal fun MineMapLibrePanel(modifier: Modifier = Modifier, wallpaper: Boolean
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
             com.openauto.dash.mine.MapNavigationBanner(Modifier.padding(bottom = 2.dp)) // MINE: #30 current Maps/Waze maneuver on the map widget.
-            com.openauto.dash.mine.MapDestinationControls { // MINE: #30 hide destination selection while external navigation owns the map.
+            if (!hideSearchAndPlaces) com.openauto.dash.mine.MapDestinationControls { // MINE: #30 #61
             Surface(
                 color = OverlayBg,
                 shape = DashShape.Medium,

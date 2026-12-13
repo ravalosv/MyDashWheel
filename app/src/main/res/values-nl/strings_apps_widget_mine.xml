@@ -1,5 +1,8 @@
 <resources>
     <string name="mine_widgets_category">Mijn widgets</string>
     <string name="mine_map_catalog_title">Mijn kaart</string>
+    <string name="mine_map_hide_search_places">Zoeken en plaatsen</string>
+    <string name="mine_map_hide_search_places_on">Verborgen</string>
+    <string name="mine_map_hide_search_places_off">Zichtbaar</string>
     <string name="mine_apps_widget_blurb">Tik om de lijst met apps te openen</string>
 </resources>

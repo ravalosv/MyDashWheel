@@ -821,7 +821,7 @@ internal fun TileContent(
             } else if (!gpuOk) { // MINE: #59
                 EditPlaceholder(icon = Icons.Filled.Navigation, label = stringResource(R.string.dash_map_needs_gpu), hint = if (isEmulator) stringResource(R.string.dash_not_on_emulator) else "") // MINE: #59
             } else Box(modifier = Modifier.fillMaxSize().then(com.openauto.dash.mine.MapSkinFrame.background())) { // MINE: #59
-                com.openauto.dash.mine.MapSkinFrame.Tile { com.openauto.dash.mine.MineMapLibrePanel(modifier = Modifier.fillMaxSize()) } // MINE: #54 #59
+                com.openauto.dash.mine.MapSkinFrame.Tile { com.openauto.dash.mine.MineMapLibrePanel(modifier = Modifier.fillMaxSize(), hideSearchAndPlaces = item.hideSearchAndPlaces) } // MINE: #54 #59 #61
             } // MINE: #59
             BuiltinKind.NAVIGATION, BuiltinKind.MEDIA, BuiltinKind.TELEMETRY,
             BuiltinKind.RANGE, BuiltinKind.SPEED_HUD, BuiltinKind.CLOCK, BuiltinKind.WEATHER,
