@@ -133,7 +133,7 @@ internal enum class AccessNeed(val icon: ImageVector, @StringRes val titleRes: I
     companion object {
         /** What [kind] needs to show anything. */
         fun of(kind: BuiltinKind): AccessNeed? = when (kind) {
-            BuiltinKind.MEDIA, BuiltinKind.NAVIGATION, BuiltinKind.NOTIFICATIONS -> NOTIFICATIONS
+            BuiltinKind.MEDIA, BuiltinKind.MINE_MEDIA, BuiltinKind.NAVIGATION, BuiltinKind.NOTIFICATIONS -> NOTIFICATIONS // MINE: #60
             BuiltinKind.NAVMAP, BuiltinKind.WEATHER, BuiltinKind.PARKING, BuiltinKind.COMPASS, BuiltinKind.TRIP,
             BuiltinKind.FUEL_PRICES, BuiltinKind.FUEL_TO_DEST, BuiltinKind.GFORCE -> LOCATION
             BuiltinKind.QUICK_DIAL -> CONTACTS

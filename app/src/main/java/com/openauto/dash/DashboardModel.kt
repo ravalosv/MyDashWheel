@@ -78,6 +78,7 @@ enum class BuiltinKind(
     // The dashboard bar: dashboards and apps, one tap each, as in the Canvas rail (CanvasTabs.kt).
     DASH_BAR(R.string.apps_kind_dash_bar, WidgetCategory.APPS, R.string.apps_kind_dash_bar_blurb, 1, 5),
     MINE_APPS(R.string.apps_tab_apps, WidgetCategory.MINE, R.string.mine_apps_widget_blurb, 2, 2), // MINE: #57 #58
+    MINE_MEDIA(R.string.apps_kind_media, WidgetCategory.MINE, R.string.apps_kind_media_blurb), // MINE: #60
     // The head unit's CPU, memory, temperature and busiest apps (HeadUnitMonitor.kt).
     HEAD_UNIT(R.string.monitor_kind, WidgetCategory.INFO, R.string.monitor_kind_blurb, 4, 3),
     // The gear engaged, from reverse and the revs against the speed (GearEstimator.kt).
@@ -356,7 +357,7 @@ fun BuiltinKind.coarseMinSize(): Pair<Int, Int> = when (this) {
     BuiltinKind.NOW -> 3 to 2
     // A gauge or a picture with a few lines under it.
     BuiltinKind.TELEMETRY, BuiltinKind.OBD_ALL, BuiltinKind.OBD_DTC, BuiltinKind.RANGE, BuiltinKind.DOORS, BuiltinKind.COMPASS,
-    BuiltinKind.GFORCE, BuiltinKind.NAVIGATION, BuiltinKind.MEDIA, BuiltinKind.FILTER_CARE, BuiltinKind.MY_CAR, BuiltinKind.ECO_DRIVE,
+    BuiltinKind.GFORCE, BuiltinKind.NAVIGATION, BuiltinKind.MEDIA, BuiltinKind.MINE_MEDIA, BuiltinKind.FILTER_CARE, BuiltinKind.MY_CAR, BuiltinKind.ECO_DRIVE, // MINE: #60
     BuiltinKind.SERVICE, BuiltinKind.CAR_STATUS, BuiltinKind.TYRES, BuiltinKind.HEAD_UNIT -> 2 to 2
     // One reading and a caption.
     else -> 2 to 1

@@ -211,6 +211,7 @@ internal fun kindIcon(kind: BuiltinKind): ImageVector = when (kind) {
     BuiltinKind.PIP_ANCHOR -> Icons.Filled.PictureInPicture
     BuiltinKind.MAPS_INSIDE -> Icons.Filled.Map
     BuiltinKind.MEDIA -> Icons.Filled.MusicNote
+    BuiltinKind.MINE_MEDIA -> Icons.Filled.MusicNote // MINE: #60
     BuiltinKind.TELEMETRY -> Icons.Filled.Speed
     BuiltinKind.OBD_DTC -> Icons.Filled.Warning
     BuiltinKind.OBD_ALL -> Icons.Filled.Sensors
