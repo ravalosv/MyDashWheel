@@ -12,7 +12,7 @@ class MineWidgetCatalogTest {
     @Test
     fun ownBuiltinsAreOfferedOnlyInTheNewCategory() {
         assertEquals(
-            setOf(BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_APPS, BuiltinKind.MINE_MAP),
+            setOf(BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_APPS, BuiltinKind.MINE_MAP, BuiltinKind.MINE_MEDIA),
             BuiltinKind.entries.filter { it.offered && it.category == WidgetCategory.MINE }.toSet()
         )
         assertEquals(WidgetCategory.INFO, BuiltinKind.CLOCK.category)
