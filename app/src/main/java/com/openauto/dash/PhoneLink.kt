@@ -407,6 +407,11 @@ object PhoneLink {
         _pending.value = null
     }
 
+    /** Fuerza un nuevo intento de conexión con el teléfono inmediatamente, sin esperar el backoff. */
+    fun retryNow() {
+        wake.update { it + 1 }
+    }
+
     fun forget(context: Context, id: String) {
         updatePhones(context) { phones -> phones.filter { it.id != id } }
         // The phone connected now goes with its contacts and its notifications; another's leave the connected one's alone.
