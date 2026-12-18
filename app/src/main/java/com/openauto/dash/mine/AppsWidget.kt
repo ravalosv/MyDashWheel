@@ -23,12 +23,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.compositionLocalOf
-import kotlinx.coroutines.flow.map
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import com.openauto.dash.DashColors
 import com.openauto.dash.PhoneLink
 import com.openauto.dash.PhoneLinkState
@@ -43,7 +41,8 @@ internal fun AppsWidget(modifier: Modifier = Modifier, backgroundOpacity: Float 
     val context = LocalContext.current
     val openAppsDrawer = LocalOpenAppsDrawer.current
 
-    val companionConnected = PhoneLink.state.map { it is PhoneLinkState.Connected }.collectAsState(initial = false).value
+    val phoneState = PhoneLink.state.collectAsState().value
+    val companionConnected = phoneState is PhoneLinkState.Connected
 
     Card(
         modifier = modifier,
