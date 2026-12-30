@@ -5,4 +5,10 @@
     <string name="mine_map_hide_search_places_on">Ausgeblendet</string>
     <string name="mine_map_hide_search_places_off">Sichtbar</string>
     <string name="mine_apps_widget_blurb">Tippen, um die App-Übersicht zu öffnen</string>
+    <string name="mine_wifi_widget_label">WLAN</string>
+    <string name="mine_wifi_connected">WLAN verbunden</string>
+    <string name="mine_wifi_disconnected">WLAN getrennt</string>
+    <string name="mine_companion_widget_label">Companion</string>
+    <string name="mine_companion_connected">Companion verbunden</string>
+    <string name="mine_companion_disconnected">Companion getrennt</string>
 </resources>

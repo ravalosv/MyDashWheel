@@ -5,4 +5,10 @@
     <string name="mine_map_hide_search_places_on">Paslėpta</string>
     <string name="mine_map_hide_search_places_off">Matoma</string>
     <string name="mine_apps_widget_blurb">Palieskite, kad atidarytumėte programų sąrašą</string>
+    <string name="mine_wifi_widget_label">Wi-Fi</string>
+    <string name="mine_wifi_connected">Wi-Fi prijungtas</string>
+    <string name="mine_wifi_disconnected">Wi-Fi atjungtas</string>
+    <string name="mine_companion_widget_label">Companion</string>
+    <string name="mine_companion_connected">Companion prijungtas</string>
+    <string name="mine_companion_disconnected">Companion atjungtas</string>
 </resources>
