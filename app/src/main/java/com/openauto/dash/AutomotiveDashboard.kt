@@ -75,6 +75,9 @@ import com.openauto.dash.vehicle.K
 import com.openauto.dash.vehicle.ignitionFlow
 import com.openauto.dash.vehicle.rememberVehicle
 import com.openauto.dash.mine.LocalOpenAppsDrawer // MINE: #57
+import com.openauto.dash.mine.LocalOpenSettings // MINE: #57
+import com.openauto.dash.mine.LocalToggleEdit // MINE: #57
+import com.openauto.dash.mine.LocalOpenTemplates // MINE: #57
 import kotlin.math.abs
 import androidx.compose.runtime.key
 import androidx.compose.foundation.layout.width
@@ -1231,6 +1234,26 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
         closeSheets() // MINE: #57
         showAllApps = true // MINE: #57
     } // MINE: #57
+    val openSettings: () -> Unit = { // MINE: #57
+        whenParked {
+            closeSheets()
+            editing = false
+            settingsTab = SettingsTab.OVERVIEW
+        }
+    } // MINE: #57
+    val toggleEdit: () -> Unit = { // MINE: #57
+        if (editing) editing = false
+        else whenParked {
+            closeSheets()
+            editing = true
+        }
+    } // MINE: #57
+    val openTemplates: () -> Unit = { // MINE: #57
+        whenParked {
+            closeSheets()
+            showTemplates = true
+        }
+    } // MINE: #57
     // The bar's "Finish setting up" pill: a tile on some page still lacks
     // what it needs, the setup has been seen, and the driver has not skipped it.
     // Looked at again when the OBD adapter changes (all the answer depends on), but only a change of the answer reaches the bar.
@@ -1455,7 +1478,10 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
         LocalCarMoving provides (carMoving && !motionWhileDriving),
         LocalDashboards provides Dashboards(barTabs, tabbed = tabsShown),
         LocalDashBar provides barModel,
-        LocalOpenAppsDrawer provides openAppsDrawer // MINE: #57
+        LocalOpenAppsDrawer provides openAppsDrawer, // MINE: #57
+        LocalOpenSettings provides openSettings, // MINE: #57
+        LocalToggleEdit provides toggleEdit, // MINE: #57
+        LocalOpenTemplates provides openTemplates // MINE: #57
     ) {
     Box(
         modifier = Modifier
