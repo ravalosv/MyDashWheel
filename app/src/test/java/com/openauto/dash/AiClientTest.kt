@@ -39,6 +39,34 @@ class AiClientTest {
     }
 
     @Test
+    fun streetsHaveTheirOwnServiceOnlyWhenPicked() {
+        val gemini = AiConfig(apiKey = "g")
+        assertEquals(gemini, gemini.forStreets())
+        val claude = gemini.copy(streetProvider = AiProvider.CLAUDE)
+        assertFalse(claude.forStreets().textReady)
+        assertEquals(AiProvider.CLAUDE, claude.copy(claudeKey = "c").forStreets().provider)
+        assertEquals(AiProvider.GEMINI, claude.provider)
+        // Picking it does not ask the mechanic's cached answers again.
+        assertEquals(gemini.textIdentity, claude.textIdentity)
+    }
+
+    @Test
+    fun streetsAskHaikuWithoutTheStandInItRefuses() {
+        fun sent(model: String) = AiClient.claudeRequest("k", "p", null, null, model).let { r ->
+            r.header("anthropic-beta") to JSONObject(okio.Buffer().also { r.body!!.writeTo(it) }.readUtf8())
+        }
+        val (beta, street) = sent(AiClient.CLAUDE_STREET_MODEL)
+        assertNull(beta)
+        assertFalse(street.has("fallbacks"))
+        assertEquals("claude-haiku-5-5", street.getString("model"))
+        assertEquals("low", street.getJSONObject("output_config").getString("effort"))
+        val (otherBeta, other) = sent(AiClient.CLAUDE_MODEL)
+        assertEquals("server-side-fallback-2026-07-01", otherBeta)
+        assertEquals("default", other.getString("fallbacks"))
+        assertFalse(other.has("output_config"))
+    }
+
+    @Test
     fun openAiTextReadsFirstChoice() {
         assertEquals("OK", AiClient.openAiText("""{"choices":[{"message":{"role":"assistant","content":"OK"}}]}"""))
         assertNull(AiClient.openAiText("""{"choices":[]}"""))

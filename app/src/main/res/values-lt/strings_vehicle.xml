@@ -15,19 +15,19 @@
     <string name="vehicle_capture_b">Fiksuoti B</string>
 
     <!-- Telemetry tile -->
-    <string name="vehicle_telemetry_title">VARIKLIO RODIKLIAI</string>
+    <string name="vehicle_telemetry_title">Variklio rodikliai</string>
     <string name="vehicle_live">Gyvai</string>
-    <string name="vehicle_speed_caps">GREITIS</string>
+    <string name="vehicle_speed_caps">Greitis</string>
     <string name="vehicle_rpm_caps">SŪKIAI</string>
     <string name="vehicle_load">Apkrova</string>
 
     <!-- Fault codes tile -->
-    <string name="vehicle_fault_codes_title">AUTOMOBILIO PROBLEMOS</string>
+    <string name="vehicle_fault_codes_title">Automobilio problemos</string>
     <string name="vehicle_scan">Skenuoti</string>
     <string name="vehicle_clear">Ištrinti kodus</string>
 
     <!-- OBD data tile -->
-    <string name="vehicle_obd_data_title">AUTOMOBILIO DUOMENYS</string>
+    <string name="vehicle_obd_data_title">Automobilio duomenys</string>
     <string name="vehicle_intake_air">Įsiurbiamas oras</string>
     <string name="vehicle_throttle">Droselis</string>
     <string name="vehicle_engine_load">Variklio apkrova</string>
@@ -41,7 +41,7 @@
     <string name="vehicle_fuel_none">Degalų lygio dar nėra. Prijunkite OBD adapterį: ne visi automobiliai jį rodo.</string>
     <string name="vehicle_find_fuel_signal">Rasti degalų signalą</string>
     <string name="vehicle_try_obd_fuel_pid">Bandyti OBD degalų PID</string>
-    <string name="vehicle_km_to_empty">KM IKI TUŠČIO BAKO</string>
+    <string name="vehicle_km_to_empty">km iki tuščio bako</string>
     <string name="vehicle_range_approx">≈ atstumas</string>
     <string name="vehicle_in_tank">Bake</string>
     <string name="vehicle_avg_use">Vid. sąnaudos</string>
@@ -87,11 +87,11 @@
     <string name="vehicle_lamp_on">Variklio lemputė dega</string>
     <string name="vehicle_lamp_off">Variklio lemputė nedega</string>
     <string name="vehicle_engine_off_hint">Variklis išjungtas: įjungus degimą variklio lemputė užsidega savitikrai ir užgęsta, kai variklis užsiveda. Kai variklis veiks, skenavimas pasikartos savaime.</string>
-    <string name="vehicle_obd_scope">Standartinis OBD mato tik variklio ir išmetimo gedimus; ABS, oro pagalvių ir kėbulo įspėjimams reikia Citroën diagnostikos įrangos.</string>
+    <string name="vehicle_obd_scope">Standartinis OBD mato tik variklio ir išmetimo gedimus; ABS, oro pagalvių ir kėbulo įspėjimams reikia gamintojo diagnostikos įrangos.</string>
     <string name="vehicle_clear_rejected">Adapteris atsakė \"%1$s\". Įjunkite degimą (variklio neužveskite) ir bandykite vėl.</string>
 
     <!-- Doors tile -->
-    <string name="vehicle_doors_title">DURYS</string>
+    <string name="vehicle_doors_title">Durys</string>
     <string name="vehicle_waiting_mcu">Laukiama CAN-box duomenų</string>
     <string name="vehicle_waiting_mcu_root">Laukiama CAN-box duomenų: reikia root</string>
     <string name="vehicle_door_front_left">Priekinės kairės</string>
@@ -102,7 +102,7 @@
     <string name="vehicle_door_bonnet">Variklio dangtis</string>
     <string name="vehicle_door_any_open">Atviros durys</string>
     <string name="vehicle_doors_all_closed">Visos uždarytos</string>
-    <string name="vehicle_door_open_caps">ATVIROS</string>
+    <string name="vehicle_door_open_caps">Atviros</string>
     <string name="vehicle_door_closed">uždarytos</string>
 
     <!-- CAN monitor (debug tile) -->
@@ -240,4 +240,5 @@
     <string name="vehicle_err_unit_bt_aa">Telefono belaidis Android Auto užima magnetolos Bluetooth, todėl %1$s negali prisijungti: telefone išjunkite belaidį Android Auto</string>
     <string name="vehicle_err_unit_bt_restarted">Magnetolos Bluetooth buvo užstrigęs ir paleistas iš naujo: %1$s prisijungs po minutės</string>
     <string name="vehicle_fuel_no_obd_bus">Šio automobilio OBD nerodo degalų. Išmokite juos iš CAN-box.</string>
+    <string name="vehicle_err_wifi">Adapteris neatsako adresu %1$s: pirmiausia prisijunkite prie jo „Wi-Fi“ tinklo</string>
 </resources>

@@ -199,7 +199,7 @@ internal fun TilePanel(
                 Text(
                     title,
                     color = DashColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -479,7 +479,7 @@ private fun Stepper(value: String, downLabel: String, upLabel: String, canDown: 
         SquareButton(Icons.Filled.Remove, downLabel, enabled = canDown, onClick = onDown)
         Text(
             value,
-            color = DashColors.TextPrimary, fontWeight = FontWeight.Bold,
+            color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.width(56.dp)
         )
         SquareButton(Icons.Filled.Add, upLabel, enabled = canUp, onClick = onUp)
@@ -501,7 +501,7 @@ private fun ColourSwatches(chosen: TileBorderColor, onPick: (TileBorderColor) ->
                             .size(SWATCH)
                             .clip(RoundedCornerShape(50))
                             .border(if (picked) 3.dp else 1.dp, if (picked) DashColors.Accent else DashColors.Line, RoundedCornerShape(50))
-                            .padding(if (picked) 5.dp else 3.dp)
+                            .padding(if (picked) 4.dp else 4.dp)
                             .clip(RoundedCornerShape(50))
                             .background(colour.color())
                             .clickable(role = Role.RadioButton, onClickLabel = name) { tap(); onPick(colour) }
@@ -600,7 +600,7 @@ private fun RemoveButton(onRemove: () -> Unit) {
     ) {
         Icon(Icons.Filled.Delete, contentDescription = null, tint = DashColors.Critical, modifier = Modifier.size(22.dp))
         Spacer(Modifier.width(8.dp))
-        Text(stringResource(R.string.dash_tile_remove), color = DashColors.Critical, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(stringResource(R.string.dash_tile_remove), color = DashColors.CriticalInk, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 

@@ -61,10 +61,25 @@ data class Box(val left: Float, val top: Float, val right: Float, val bottom: Fl
         val inter = w * h
         return inter / (width * height + other.width * other.height - inter)
     }
+
+    /**
+     * [other] is this box's vehicle seen again a little off: about as big, its middle within a box across and down
+     * (a car in the next lane is about two of its widths aside). A far car's tiny box from the far look and from the main one
+     * barely overlap, and it was drawn twice.
+     */
+    fun near(other: Box): Boolean {
+        val w = max(width, other.width)
+        val h = max(height, other.height)
+        return min(width, other.width) * 2 > w && abs(centerX - other.centerX) < w &&
+            abs((top + bottom) / 2 - (other.top + other.bottom) / 2) < h
+    }
 }
 
-/** [id]: the same vehicle from frame to frame ([VehicleTracker]); 0 when not followed. */
-data class Detection(val box: Box, val kind: VehicleKind, val score: Float, val id: Int = 0)
+/**
+ * [id]: the same vehicle from frame to frame ([VehicleTracker]); 0 when not followed. [fresh]: seen on this frame, not
+ * carried on from where it was last seen.
+ */
+data class Detection(val box: Box, val kind: VehicleKind, val score: Float, val id: Int = 0, val fresh: Boolean = true)
 
 /**
  * The vehicle ahead in the car's lane: about [distanceM] away, coming
@@ -258,7 +273,7 @@ class LeadTracker(var hfovDeg: Float = 66f, var aspect: Float = 0.75f) {
 /**
  * Whether [box] stands in the car's lane: its middle between the lane's two
  * lines at its bottom row, or, without both lines, in a corridor as wide as
- * a lane in front of [carX].
+ * a lane about the lane's middle there ([RoadBand.middle]).
  */
 internal fun inLane(box: Box, lane: LaneState, band: RoadBand, carX: Float, hfovDeg: Float = REFERENCE_HFOV): Boolean {
     val y = box.bottom
@@ -269,7 +284,7 @@ internal fun inLane(box: Box, lane: LaneState, band: RoadBand, carX: Float, hfov
         return box.centerX in l.xAt(s)..r.xAt(s)
     }
     val half = widthShare(CORRIDOR_HALF, hfovDeg) * band.depth(y)
-    return abs(box.centerX - carX) <= half
+    return abs(box.centerX - band.middle(y, carX)) <= half
 }
 
 /** Half a lane at the bonnet's row, as a share of the frame's width at [REFERENCE_HFOV]. */

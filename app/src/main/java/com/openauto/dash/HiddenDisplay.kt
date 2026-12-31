@@ -33,6 +33,12 @@ import android.view.Display
  * there, but its existing ones are simply carried across. It lives as long as
  * the process; with it gone, the windows on it are closed rather than dropped
  * fullscreen over the dashboard, and the tiles reopen their apps.
+ *
+ * While the car is off it does not exist: it is let go at the switch-off, the
+ * windows parked on it closed, and made again by the first park after the
+ * ignition is back. Left on, it held FYT units awake after the switch-off and
+ * they lost their deep sleep for a cold boot (testers' logs, 2026-12-07);
+ * turned off but still there, a UIS7870 went on cold-booting (2026-12-10).
  */
 internal object HiddenDisplay {
 
@@ -55,6 +61,7 @@ internal object HiddenDisplay {
     private var thread: HandlerThread? = null
 
     @Volatile private var disabled = false
+    private var carOff = false
     private var failures = 0
 
     /** The display's id, or null while it does not exist (never created, or given up on). */
@@ -71,7 +78,7 @@ internal object HiddenDisplay {
     @Synchronized
     fun acquire(context: Context): Int? {
         display?.let { return it.display.displayId }
-        if (disabled) return null
+        if (disabled || carOff) return null
         val app = context.applicationContext
         val dm = app.getSystemService(DisplayManager::class.java) ?: return giveUp("no display manager")
         val screen = dm.getDisplay(Display.DEFAULT_DISPLAY) ?: return giveUp("no default display")
@@ -109,6 +116,22 @@ internal object HiddenDisplay {
     }
 
     /**
+     * The car switched off: the display goes, the windows parked on it closed,
+     * and none is made until the car is on (windows park in the corner meanwhile).
+     */
+    @Synchronized
+    fun carStopped() {
+        carOff = true
+        if (display != null) release("car off", forGood = false)
+    }
+
+    /** The car switched on: the next park makes the display again. */
+    @Synchronized
+    fun carStarted() {
+        carOff = false
+    }
+
+    /**
      * A move onto the display failed (the shell lacks the permission, the ROM
      * refuses...). After a few in a row the display is not worth keeping: from
      * then on windows are parked in the corner.
@@ -126,13 +149,15 @@ internal object HiddenDisplay {
     }
 
     /**
-     * Lets the display go, closing every window still parked on it, and stops
-     * using it for the rest of the process. The last resort for a window that
-     * will not come back onto the screen: its tile reopens the app afresh.
+     * Lets the display go, closing every window still parked on it, and
+     * ([forGood]) stops using it for the rest of the process. The last resort
+     * for a window that will not come back onto the screen: its tile reopens
+     * the app afresh.
      */
     @Synchronized
-    fun release(reason: String) {
-        val d = display ?: run { disabled = true; return }
+    fun release(reason: String, forGood: Boolean = true) {
+        if (forGood) disabled = true
+        val d = display ?: return
         Log.w(TAG, "releasing the hidden display ($reason)")
         runCatching { d.release() }.onFailure { Log.w(TAG, "release failed", it) }
         runCatching { reader?.setOnImageAvailableListener(null, null) }
@@ -141,7 +166,6 @@ internal object HiddenDisplay {
         display = null
         reader = null
         thread = null
-        disabled = true
     }
 
     private fun giveUp(why: String): Int? {

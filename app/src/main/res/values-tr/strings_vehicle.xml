@@ -15,19 +15,19 @@
     <string name="vehicle_capture_b">Yakala B</string>
 
     <!-- Telemetry tile -->
-    <string name="vehicle_telemetry_title">MOTOR GÖSTERGELERİ</string>
+    <string name="vehicle_telemetry_title">Motor göstergeleri</string>
     <string name="vehicle_live">Canlı</string>
-    <string name="vehicle_speed_caps">HIZ</string>
+    <string name="vehicle_speed_caps">Hız</string>
     <string name="vehicle_rpm_caps">DEVİR</string>
     <string name="vehicle_load">Yük</string>
 
     <!-- Fault codes tile -->
-    <string name="vehicle_fault_codes_title">ARAÇ SORUNLARI</string>
+    <string name="vehicle_fault_codes_title">Araç sorunları</string>
     <string name="vehicle_scan">Tara</string>
     <string name="vehicle_clear">Kodları sil</string>
 
     <!-- OBD data tile -->
-    <string name="vehicle_obd_data_title">ARAÇ VERİSİ</string>
+    <string name="vehicle_obd_data_title">Araç verisi</string>
     <string name="vehicle_intake_air">Emme havası</string>
     <string name="vehicle_throttle">Gaz kelebeği</string>
     <string name="vehicle_engine_load">Motor yükü</string>
@@ -41,7 +41,7 @@
     <string name="vehicle_fuel_none">Henüz yakıt seviyesi yok. OBD adaptörünü bağlayın: her araç bildirmez.</string>
     <string name="vehicle_find_fuel_signal">Yakıt sinyalini bul</string>
     <string name="vehicle_try_obd_fuel_pid">OBD yakıt PID\'ini dene</string>
-    <string name="vehicle_km_to_empty">BİTENE KADAR KM</string>
+    <string name="vehicle_km_to_empty">bitene kadar km</string>
     <string name="vehicle_range_approx">≈ menzil</string>
     <string name="vehicle_in_tank">Depoda</string>
     <string name="vehicle_avg_use">Ort. tüketim</string>
@@ -87,11 +87,11 @@
     <string name="vehicle_lamp_on">Motor arıza lambası yanıyor</string>
     <string name="vehicle_lamp_off">Motor arıza lambası sönük</string>
     <string name="vehicle_engine_off_hint">Motor kapalı: kontak açıkken motor arıza lambası kendi kendini test etmek için yanar ve motor çalışınca söner. Motor çalışınca tarama kendiliğinden yinelenir.</string>
-    <string name="vehicle_obd_scope">Standart OBD yalnızca motor ve emisyon arızalarını görür; ABS, hava yastığı ve gövde uyarıları için Citroën\'in tanılama aracı gerekir.</string>
+    <string name="vehicle_obd_scope">Standart OBD yalnızca motor ve emisyon arızalarını görür; ABS, hava yastığı ve gövde uyarıları için üreticinin tanılama aracı gerekir.</string>
     <string name="vehicle_clear_rejected">Adaptör \"%1$s\" yanıtını verdi. Kontağı AÇIN (motor kapalı) ve yeniden deneyin.</string>
 
     <!-- Doors tile -->
-    <string name="vehicle_doors_title">KAPILAR</string>
+    <string name="vehicle_doors_title">Kapılar</string>
     <string name="vehicle_waiting_mcu">Araç kutusu verisi bekleniyor</string>
     <string name="vehicle_waiting_mcu_root">Araç kutusu verisi bekleniyor: root gerekir</string>
     <string name="vehicle_door_front_left">Ön sol</string>
@@ -102,7 +102,7 @@
     <string name="vehicle_door_bonnet">Kaput</string>
     <string name="vehicle_door_any_open">Bir kapı açık</string>
     <string name="vehicle_doors_all_closed">Hepsi kapalı</string>
-    <string name="vehicle_door_open_caps">AÇIK</string>
+    <string name="vehicle_door_open_caps">Açık</string>
     <string name="vehicle_door_closed">kapalı</string>
 
     <!-- CAN monitor (debug tile) -->
@@ -240,4 +240,5 @@
     <string name="vehicle_err_unit_bt_aa">Bir telefonun kablosuz Android Auto\'su ünitenin Bluetooth\'unu meşgul tutuyor, bu yüzden %1$s bağlanamıyor: telefonda kablosuz Android Auto\'yu kapatın</string>
     <string name="vehicle_err_unit_bt_restarted">Ünitenin Bluetooth\'u takılmıştı ve yeniden başlatıldı: %1$s bir dakika içinde yeniden bağlanır</string>
     <string name="vehicle_fuel_no_obd_bus">Bu aracın OBD\'si yakıtı bildirmiyor. Bunun yerine araç kutusundan öğrenin.</string>
+    <string name="vehicle_err_wifi">%1$s adresinde yanıt veren adaptör yok: önce Wi-Fi ağına katılın</string>
 </resources>

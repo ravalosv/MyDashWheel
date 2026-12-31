@@ -1,6 +1,8 @@
 package com.openauto.dash
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.StringRes
@@ -56,7 +58,9 @@ internal enum class ApiService(
     /** Fuel prices in Germany ([Tankerkoenig]). */
     TANKERKOENIG(R.string.api_keys_tankerkoenig, R.string.api_keys_tankerkoenig_uses, Tankerkoenig.SIGN_UP),
     // MINE: #20 the map's traffic key: its store stays the one #16 gave it ([mine.MapTraffic]).
-    TRAFFIC(R.string.mine_traffic_key_title, R.string.mine_traffic_key_uses, com.openauto.dash.mine.MapTraffic.SIGN_UP);
+    TRAFFIC(R.string.mine_traffic_key_title, R.string.mine_traffic_key_uses, com.openauto.dash.mine.MapTraffic.SIGN_UP),
+    /** Mapbox's tiles for a mapbox:// style on the map servers page ([MapServers]). */
+    MAPBOX(R.string.api_keys_mapbox, R.string.api_keys_mapbox_uses, "https://account.mapbox.com/access-tokens/");
 }
 
 internal object ApiKeys {
@@ -81,6 +85,7 @@ internal object ApiKeys {
             ApiService.GEMINI -> AiSettings.load(context).apiKey
             ApiService.TANKERKOENIG -> prefs(context).getString(service.name, "").orEmpty()
             ApiService.TRAFFIC -> com.openauto.dash.mine.MapTraffic.key(context) // MINE: #20
+            ApiService.MAPBOX -> prefs(context).getString(service.name, "").orEmpty()
         }
     }
 
@@ -102,6 +107,8 @@ internal object ApiKeys {
             }
             // MINE: #20 the map's layers read this key every second, so the incidents appear on their own.
             ApiService.TRAFFIC -> com.openauto.dash.mine.MapTraffic.setKey(context, clean)
+            // Written at once: the launcher restarts for it (ApiKeysSheet).
+            ApiService.MAPBOX -> prefs(context).edit().putString(service.name, clean).commit()
         }
         _version.value++
     }
@@ -130,8 +137,12 @@ internal fun ApiKeysSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val keys = remember { ApiService.entries.associateWith { mutableStateOf(ApiKeys.get(context, it)) } }
     fun close() {
+        val mapboxChanged = keys.getValue(ApiService.MAPBOX).value.trim() != ApiKeys.get(context, ApiService.MAPBOX)
         for ((service, state) in keys) if (state.value.trim() != ApiKeys.get(context, service)) ApiKeys.set(context, service, state.value)
         onDismiss()
+        // MapLibre takes a token only when the process first starts it: one given later was left
+        // off every request (401, a blank map). Half a second on, so the other keys are on disk too.
+        if (mapboxChanged) Handler(Looper.getMainLooper()).postDelayed({ SetupBackup.restart(context.applicationContext) }, 500)
     }
     SettingsSheet(
         title = stringResource(R.string.api_keys_title),
@@ -177,7 +188,7 @@ private fun ApiKeyField(service: ApiService, value: String, onChange: (String) -
             )
             Text(
                 if (value.isBlank()) stringResource(R.string.api_keys_not_set) else stringResource(R.string.api_keys_set),
-                color = if (value.isBlank()) DashColors.Muted else DashColors.Good,
+                color = if (value.isBlank()) DashColors.Muted else DashColors.GoodInk,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.padding(top = 4.dp)
             )

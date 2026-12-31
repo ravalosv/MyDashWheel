@@ -176,9 +176,9 @@ class RoadPictureTest {
         val straight = shadow(RoadPicture(listOf(car)))
         val bent = shadow(RoadPicture(listOf(car), around = Surroundings(listOf(0f, 0f, 10f, 50f, 20f, 100f))))
         assertTrue(bent[0] > straight[0] + 20f)
-        // Not sheared: as wide at its far end as on the straight road.
-        assertEquals(straight[4] - straight[6], bent[4] - bent[6], 0.01f)
-        assertEquals(straight[2] - straight[0], bent[2] - bent[0], 0.01f)
+        // Not sheared: turned the little the road is there, about as wide at each end as on the straight road.
+        assertEquals(1f, (bent[4] - bent[6]) / (straight[4] - straight[6]), 0.15f)
+        assertEquals(1f, (bent[2] - bent[0]) / (straight[2] - straight[0]), 0.15f)
     }
 
     @Test
@@ -269,6 +269,26 @@ class RoadPictureTest {
         fun blue(i: Int) = photo[i] and 255
         assertTrue(red(0) < red(n - 1))
         assertTrue(blue(0) < blue(n * (n - 1)))
+        // For the World in 3D it always runs left to right as seen: here from the wall's far end to its near one.
+        val texture = WallPhoto.texture(house, pick.wall, view) { u, v -> ((u * 255).toInt() shl 16) or (v * 255).toInt() }
+        assertEquals(WallPhoto.TEXTURE * WallPhoto.TEXTURE, texture.size)
+        assertTrue((texture[0] shr 16 and 255) < (texture[WallPhoto.TEXTURE - 1] shr 16 and 255))
+        // Two photos are alike when little differs: the same wall a shade darker is, one with a dark gate over a third of it is not.
+        val size = WallPhoto.TEXTURE
+        val plain = WallPhoto.signature(IntArray(size * size) { 0xB0A898 }, size)
+        assertEquals(WallPhoto.GRID * WallPhoto.GRID * 3, plain.size)
+        assertEquals(1f, WallPhoto.alike(plain, plain), 0f)
+        assertTrue(WallPhoto.alike(plain, WallPhoto.signature(IntArray(size * size) { 0xA09888 }, size)) > 0.9f)
+        assertTrue(WallPhoto.alike(plain, WallPhoto.signature(IntArray(size * size) { if (it % size < size / 3) 0x201810 else 0xB0A898 }, size)) < 0.9f)
+        // The car heads east: what is right of it is south, and the wall along the road faces it, north.
+        val place = WallPhoto.place(house, pick.wall, 49.0, 2.0, 90.0)
+        assertEquals(49.0 - 8 / 111_320.0, place.lat, 1e-7)
+        assertTrue(place.lon > 2.0003)
+        assertTrue(place.facingDeg < 0.1f || place.facingDeg > 359.9f)
+        assertEquals(12f, place.widthM, 0.01f)
+        // Seen whole when alone; a shed between the camera and it hides it.
+        assertFalse(WallPhoto.hidden(house, pick.wall, listOf(house)))
+        assertTrue(WallPhoto.hidden(house, pick.wall, listOf(house, Block(listOf(3f, 10f, 5f, 10f, 5f, 13f, 3f, 13f), 3f))))
         // Too near, part of it is out of the picture: no photo.
         assertNull(WallPhoto.best(Block(listOf(3f, 2f, 13f, 2f, 13f, 9f, 3f, 9f), 7f), view))
         // Painted by day where the phone holds it, not by night.
@@ -438,6 +458,14 @@ class RoadPictureTest {
         assertEquals(4.4f / 1.8f, Turned.wider(ThingKind.CAR, turn), 0.1f)
         // Standing aslant right of the road: nose away from it.
         assertTrue(Oncoming().turn(2, ThingKind.CAR, 3.2f, 1f, 20f, 0L) > 0f)
+        // The facing network's word beats the outline's width: a narrow outline it calls a side is drawn side-on, a wide one it calls an end straight.
+        var told = 0f
+        val sideOn = Oncoming()
+        for (k in 0..20) told = sideOn.turn(3, ThingKind.CAR, 1.8f, 3f, 12f, k * 100L, side = true)
+        assertEquals(Turned.QUARTER, kotlin.math.abs(told), 0.1f)
+        val end = Oncoming()
+        for (k in 0..20) told = end.turn(4, ThingKind.CAR, 4.4f, 3f, 12f, k * 100L, side = false)
+        assertEquals(0f, told, 0.05f)
     }
 
     @Test
@@ -454,6 +482,18 @@ class RoadPictureTest {
         assertTrue(car(side) > car(straight) * 1.8f)
         // Left of the eye with its nose to the right, it is its nose end the eye sees: drawn all the same.
         assertEquals(wheels(side), wheels(shapes(Turned.QUARTER, -2f)))
+    }
+
+    @Test
+    fun onABendAVehicleHeadsAlongTheRoad() {
+        // How wide the car 35 m on is drawn, on a road with this middle line.
+        fun wide(vararg path: Float): Float {
+            fun polys(things: List<Thing>) = RoadPainter.paint(RoadPicture(things, around = Surroundings(path = path.toList(), halfWidth = 3f)), 800f, 480f, RoadLook.DAY, own = OwnCar.HIDDEN).filterIsInstance<RoadShape.Poly>().map { it.points.toList() }
+            val road = polys(emptyList()).toSet()
+            return polys(listOf(Thing(ThingKind.CAR, 0f, 35f))).filter { it !in road }.flatMap { p -> p.filterIndexed { i, _ -> i % 2 == 0 } }.let { it.max() - it.min() }
+        }
+        // Round a bend to the right it shows its side as the road turns it.
+        assertTrue(wide(0f, 0f, 0f, 20f, 25f, 50f) > wide(0f, 0f, 0f, 60f) * 1.3f)
     }
 
     @Test
@@ -612,7 +652,7 @@ class RoadPictureTest {
             val car = Detection(box, VehicleKind.CAR, 0.8f, id = 3)
             val placed = DrawnRoad.place(listOf(car), Lead(box, VehicleKind.CAR, z), band, 0.5f, 60f)
             val c = RoadComposer()
-            return listOf(0L, 300L).map { c.compose(listOf(car), placed, emptyList(), band, LaneState(), 0.5f, 60f, 0.5625f, 0.75f, 10f, 10f, null, null, false, null, 0f, it) }.last().things.single().x
+            return listOf(0L, 300L, 1_000L, 2_000L).map { c.compose(listOf(car), placed, emptyList(), band, LaneState(), 0.5f, 60f, 0.5625f, 0.75f, 10f, 10f, null, null, false, null, 0f, it) }.last().things.single().x
         }
         // Parked at the kerb, 5 m on and nearly out of the picture: beside the car's path. Far ahead, a little off the
         // picture's middle: in the lane, as before.
@@ -633,12 +673,39 @@ class RoadPictureTest {
         // Unseen for a few frames it stays; found again under another id it is the same one, not two.
         assertEquals(1, s.update(emptyList(), 3_300L).size)
         assertEquals(listOf(9), s.update(listOf(car(0.2f, 30f, id = 9)), 3_400L).map { it.id })
-        // Unseen for long, it is gone.
-        assertTrue(s.update(emptyList(), 4_400L).isEmpty())
+        // Seen often, it is held while unseen for seconds; unseen for longer, it is gone.
+        assertEquals(1, s.update(emptyList(), 6_400L).size)
+        assertTrue(s.update(emptyList(), 7_500L).isEmpty())
+        // Seen only twice, it is let go soon: what the detector invents does not linger.
+        val u = SteadyVehicles()
+        u.update(listOf(car(0f, 30f)), 0L); u.update(listOf(car(0f, 30f)), 100L)
+        assertTrue(u.update(emptyList(), 900L).isEmpty())
         // One that comes at 30 m/s is not left behind.
         val t = SteadyVehicles()
         for (f in 0..20) last = t.update(listOf(car(-3.5f, 90f - 3f * f)), f * 100L)
         assertEquals(30f, last.single().z, 2f)
+    }
+
+    @Test
+    fun aDistanceThatLeaptDoesNotCarryTheVehicleOnToTheCar() {
+        fun car(z: Float) = Thing(ThingKind.CAR, 0f, z, id = 8)
+        // A car standing 8 m ahead, its box first read small (clip 20261210-154549 at 71 s): 20 m, then nearer by the frame.
+        val read = floatArrayOf(20.6f, 15.2f, 11.7f, 9.6f, 7.1f, 6.1f, 5.5f, 5.2f, 5.1f, 5f, 5.1f, 6.2f, 6.9f, 7.4f, 7.6f, 7.8f)
+        val s = SteadyVehicles()
+        var nearest = Float.MAX_VALUE
+        var last = emptyList<Thing>()
+        for (f in 0..40) {
+            last = s.update(listOf(car(read.getOrElse(f) { 7.9f })), f * 100L)
+            last.singleOrNull()?.let { nearest = minOf(nearest, it.z) }
+        }
+        // It was drawn at 1.1 m, under the bonnet, for 9 s.
+        assertTrue("$nearest", nearest > 3f)
+        assertEquals(7.9f, last.single().z, 0.8f)
+        // One that comes at 20 m/s, its last boxes carried on by the tracker and lagging: it goes on at its pace, out past the car.
+        val t = SteadyVehicles()
+        for (f in 0..20) t.update(listOf(car(60f - 2f * f)), f * 100L)
+        for (f in 21..24) t.update(listOf(car(20f)), f * 100L, coasted = setOf(8))
+        assertTrue(t.update(emptyList(), 3_500L).isEmpty())
     }
 
     @Test
@@ -647,8 +714,9 @@ class RoadPictureTest {
         val car = Detection(Box(0.3f, 0.47f, 0.34f, 0.5f), VehicleKind.CAR, 0.8f, id = 7)
         val placed = DrawnRoad.place(listOf(car), null, band, 0.5f, 60f)
         fun last(rgb: (Float, Float) -> Int) = RoadComposer().let { c ->
-            (0..5).map { c.compose(listOf(car), placed, emptyList(), band, LaneState(), 0.5f, 60f, 0.5625f, 0.75f, 20f, 20f, null, null, false, null, 0f, it * 100L, rgb = rgb) }.last().things.single()
+            (0..20).map { c.compose(listOf(car), placed, emptyList(), band, LaneState(), 0.5f, 60f, 0.5625f, 0.75f, 20f, 20f, null, null, false, null, 0f, it * 100L, rgb = rgb) }.last().things.single()
         }
+        // (Over a second: a new vehicle far off is drawn after a second, turned round once it has seemed so a moment.)
         // By dusk, standing still in the picture: two white lamps on a dark car are its front, two red ones its tail.
         val lampAt = { x: Float, y: Float -> y in 0.482f..0.49f && (x < 0.31f || x > 0.33f) }
         assertTrue(last { x, y -> if (lampAt(x, y)) 0xFFFFF0 else 0x202830 }.oncoming)
@@ -664,7 +732,7 @@ class RoadPictureTest {
         val ahead = Detection(Box(0.48f, 0.47f, 0.52f, 0.5f), VehicleKind.CAR, 0.8f, id = 8)
         fun last(map: Surroundings?) = RoadComposer().let { c ->
             val placed = DrawnRoad.place(listOf(left, ahead), null, band, 0.5f, 60f)
-            (0..5).map { c.compose(listOf(left, ahead), placed, emptyList(), band, LaneState(), 0.5f, 60f, 0.5625f, 0.75f, 20f, 20f, map, map, false, null, 0f, it * 100L) }.last().things.associate { it.id to it.oncoming }
+            (0..20).map { c.compose(listOf(left, ahead), placed, emptyList(), band, LaneState(), 0.5f, 60f, 0.5625f, 0.75f, 20f, 20f, map, map, false, null, 0f, it * 100L) }.last().things.associate { it.id to it.oncoming }
         }
         // From the first, with no telling yet how fast it nears. The one ahead does not.
         assertEquals(mapOf(7 to true, 8 to false), last(Surroundings(halfWidth = 3.5f)))

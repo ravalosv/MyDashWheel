@@ -5,4 +5,10 @@
     <string name="mine_map_hide_search_places_on">Nascosti</string>
     <string name="mine_map_hide_search_places_off">Visibili</string>
     <string name="mine_apps_widget_blurb">Tocca per aprire l\'elenco delle app</string>
+    <string name="mine_wifi_widget_label">Wi-Fi</string>
+    <string name="mine_wifi_connected">Wi-Fi connesso</string>
+    <string name="mine_wifi_disconnected">Wi-Fi disconnesso</string>
+    <string name="mine_companion_widget_label">Companion</string>
+    <string name="mine_companion_connected">Companion connesso</string>
+    <string name="mine_companion_disconnected">Companion disconnesso</string>
 </resources>

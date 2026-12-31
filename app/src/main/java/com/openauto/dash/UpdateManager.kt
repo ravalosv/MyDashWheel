@@ -154,7 +154,7 @@ class UpdateManager(private val context: Context) {
     /** The newest release of the driver's channel: GitHub's "latest" (stable), or the newest build of main (beta). */
     private fun fetchLatestRelease(): UpdateInfo? {
         val base = "https://api.github.com/repos/${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}/releases"
-        if (!beta(context)) return fetchJson("$base/latest")?.let { runCatching { releaseInfo(JSONObject(it)) }.getOrNull() }
+        if (!beta(context)) return fetchJson("$base/latest")?.let { runCatching { releaseInfo(JSONObject(it)) }.getOrNull()?.takeIf { r -> isMainTag(r.versionName) } }
         val list = fetchJson("$base?per_page=100")?.let { runCatching { org.json.JSONArray(it) }.getOrNull() } ?: return null
         return (0 until list.length())
             .mapNotNull { list.optJSONObject(it) }
@@ -251,6 +251,9 @@ class UpdateManager(private val context: Context) {
 
             connection.inputStream.bufferedReader().use { it.readText() }
         } catch (e: Exception) {
+            // Not a car out of reach of any network, which is every other drive: GitHub refused over the
+            // certificate, as when the unit's clock is behind the day its certificate starts (the K706, 2026-12-26).
+            if (e is javax.net.ssl.SSLException) DebugLog.note(context, "update check refused, unit clock ${java.util.Date()}: ${e.message}")
             null
         } finally {
             connection?.disconnect()
@@ -496,7 +499,8 @@ class UpdateManager(private val context: Context) {
                         val total =
                             cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
                         if (total > 0) {
-                            _status.value = UpdateStatus.Downloading(info, ((soFar * 100) / total).toInt())
+                            // In steps of 5: each new value redraws the dashboard's root.
+                            _status.value = UpdateStatus.Downloading(info, ((soFar * 20) / total).toInt() * 5)
                         }
                         if (soFar != lastBytes) {
                             lastBytes = soFar

@@ -254,7 +254,7 @@ private fun SpeedBlock(speed: Int?, obd: Boolean, gear: State<GearReading>, redl
             else -> DashColors.TextPrimary
         }
         val numSp = msFitSp("188", msHero(100.sp, color), maxWidth, numH.coerceAtLeast(20f).dp, 22f, 280f)
-        val noSignal = stringResource(R.string.info_speed_no_signal).uppercase()
+        val noSignal = stringResource(R.string.info_speed_no_signal).uppercase(Locale.getDefault())
         val source = speedSource(if (idle) stringResource(R.string.skin_motorsport_tap_connect_caps) else noSignal)
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Column {
@@ -601,7 +601,7 @@ internal fun MsTelemetry(env: SkinTileEnv) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(Modifier.size(7.dp).clip(CircleShape).background(DashColors.Good))
-                        Spacer(Modifier.width(5.dp))
+                        Spacer(Modifier.width(4.dp))
                         MsText(stringResource(R.string.skin_motorsport_live_caps), msCaps(fixedSp(captionSp), DashColors.Good))
                     }
                 }
@@ -644,7 +644,7 @@ private fun TyreChip(chip: MsChip, modifier: Modifier) {
                 ),
                 clip = true
             )
-            MsText(chip.label, msBody(fixedSp(labelSp), DashColors.Muted), Modifier.padding(horizontal = 3.dp))
+            MsText(chip.label, msBody(fixedSp(labelSp), DashColors.Muted), Modifier.padding(horizontal = 4.dp))
         }
     }
 }
@@ -779,13 +779,13 @@ internal fun MsTrackMap(env: SkinTileEnv) {
     val canTap = !env.editing
     when {
         !env.hasMediaAccess -> MsEmpty(
-            stringResource(R.string.info_directions_access_title).uppercase(),
+            stringResource(R.string.info_directions_access_title).uppercase(Locale.getDefault()),
             stringResource(R.string.skin_motorsport_tap_allow_caps),
             if (canTap) ({ CarMediaController.openNotificationAccessSettings(context) }) else null,
             track = true
         )
         !nav.active -> MsEmpty(
-            stringResource(R.string.info_directions_no_route).uppercase(),
+            stringResource(R.string.info_directions_no_route).uppercase(Locale.getDefault()),
             stringResource(R.string.skin_motorsport_tap_maps_caps),
             if (canTap) ({ openNavigationApp(context, nav) }) else null,
             track = true
@@ -1079,7 +1079,7 @@ internal fun MsTeamRadio(env: SkinTileEnv) {
                     val head = stringResource(R.string.skin_motorsport_team_radio_caps) + when {
                         !access || !hasTrack -> ""
                         ms.isPlaying -> DOT + stringResource(R.string.skin_motorsport_on_air_caps)
-                        else -> DOT + stringResource(R.string.info_paused)
+                        else -> DOT + stringResource(R.string.info_paused).uppercase()
                     }
                     MsText(head, msCaps(fixedSp(capsSp), MsRadioInk, FontWeight.ExtraBold))
                 }
@@ -1397,7 +1397,7 @@ internal fun MsWeather() {
             WeatherWait.NO_GPS -> R.string.info_waiting_gps
             WeatherWait.UNAVAILABLE -> R.string.info_weather_unavailable
         }
-        MsEmpty(stringResource(title).uppercase(), stringResource(R.string.skin_motorsport_conditions_caps), null)
+        MsEmpty(stringResource(title).uppercase(Locale.getDefault()), stringResource(R.string.skin_motorsport_conditions_caps), null)
         return
     }
     val units = LocalUnits.current

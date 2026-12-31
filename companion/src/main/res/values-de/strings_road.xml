@@ -26,12 +26,14 @@
     <string name="road_dim">Abdunkeln</string>
     <string name="road_view_drawn">Gezeichnet</string>
     <string name="road_test_desk">Am Schreibtisch testen</string>
-    <string name="road_test_hint">Ohne Auto testen: Halten Sie das Telefon quer und füllen Sie sein Bild mit einem Straßenvideo auf einem Bildschirm, oder wählen Sie eine Videodatei. Es wird angenommen, dass das Auto 70 km/h fährt, und die gezeichneten Ansichten werden angeboten. Werden Autos zu weit oder zu nah gezeichnet, verschieben Sie den Regler für den Videowinkel. Die Karte bleibt weg: Es wäre Ihre Straße, nicht die des Videos.</string>
+    <string name="road_try_title">Ohne Auto testen</string>
+    <string name="road_test_hint">Halten Sie das Telefon quer und füllen Sie sein Bild mit einem Straßenvideo auf einem Bildschirm, oder wählen Sie eine Videodatei. Es wird angenommen, dass das Auto 70 km/h fährt, und die gezeichneten Ansichten werden angeboten. Werden Autos zu weit oder zu nah gezeichnet, verschieben Sie den Regler für den Videowinkel. Die Karte bleibt weg: Es wäre Ihre Straße, nicht die des Videos.</string>
     <string name="road_test_angle">Videowinkel: %1$d°</string>
     <string name="road_chip_red">Rote Ampel</string>
     <string name="road_chip_person">Person voraus</string>
     <string name="road_zoom_hint">Zum Zoomen zusammenziehen</string>
     <string name="road_own_car">Ihr Auto ein- oder ausblenden</string>
+    <string name="road_oncoming">Gegenverkehr ein- oder ausblenden</string>
     <string name="road_test_video">Mit einem Video testen</string>
     <string name="road_view_scene">3D-Straße</string>
     <string name="road_style_flat">Flach</string>
@@ -42,6 +44,7 @@
     <string name="road_hud_left">Nach links lenken</string>
     <string name="road_hud_right">Nach rechts lenken</string>
     <string name="road_view_seat">Cockpit</string>
+    <string name="road_view_map">3D-Karte</string>
     <string name="road_view_camera">Kamera</string>
     <string name="road_bright">Aufhellen</string>
     <string name="road_stop">Beenden</string>
@@ -62,4 +65,17 @@
     <string name="road_place_done">Fertig</string>
     <string name="road_place_later">Später</string>
     <string name="road_place_button">Ausrichten</string>
+    <string name="road_npu_title">Auf dem KI-Chip dieses Handys</string>
+    <string name="road_npu_detail">Straßenwächter nutzt bereits den Snapdragon-KI-Chip dieses Handys. Ein größerer, dafür gebauter Fahrzeugfinder findet mehr Fahrzeuge, auch ferne und halb verdeckte.</string>
+    <string name="road_yolox_m">Bester Finder (YOLOX-M), 101 MB</string>
+    <string name="road_yolox_m_detail">Findet ferne und halb verdeckte Fahrzeuge. Am besten über WLAN laden.</string>
+    <string name="road_npu_get">Laden</string>
+    <string name="road_npu_remove">Entfernen</string>
+    <string name="road_props">Zeigen oder ausblenden, was am Straßenrand steht</string>
+    <string name="road_props_trees">Bäume</string>
+    <string name="road_props_greenery">Büsche, Hecken und Blumen</string>
+    <string name="road_props_poles">Strommasten</string>
+    <string name="road_props_street">Laternen und Bänke</string>
+    <string name="road_props_walls">Mauern und Zäune</string>
+    <string name="road_props_survey">Per Laser vermessen (Frankreich: ca. 1,5 MB pro km, einmalig)</string>
 </resources>

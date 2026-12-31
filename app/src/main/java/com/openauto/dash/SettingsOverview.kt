@@ -57,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -479,7 +480,7 @@ private fun CarHero(m: TopBarModel, wide: Boolean, onGo: (SettingsTab, List<Deep
     val ink = DashColors.Accent
     val warn = DashColors.Warning
     val shape = DashShape.Large
-    val base = DashColors.CardHi.copy(alpha = 1f)
+    val base = heroBase(DashColors.Background, DashColors.Card, DashColors.CardHi)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -496,7 +497,7 @@ private fun CarHero(m: TopBarModel, wide: Boolean, onGo: (SettingsTab, List<Deep
             ) {
                 Text(stringResource(R.string.settings_overview), color = DashColors.TextSecondary, style = MaterialTheme.typography.labelLarge)
                 Text(
-                    car.displayName(context), color = DashColors.TextPrimary, fontWeight = FontWeight.Bold,
+                    car.displayName(context), color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.headlineMedium, maxLines = 2, overflow = TextOverflow.Ellipsis
                 )
                 car.engine.takeIf { it.isNotBlank() }?.let {
@@ -504,7 +505,10 @@ private fun CarHero(m: TopBarModel, wide: Boolean, onGo: (SettingsTab, List<Deep
                 }
             }
             if (wide) {
-                if (picture != null) {
+                val model = rememberCar3DModel()
+                if (model != null) {
+                    Car3DProblems(model, emptyList(), null, interactive = false, onPick = {}, modifier = Modifier.fillMaxHeight().fillMaxWidth(0.42f), chips = false, turning = true)
+                } else if (picture != null) {
                     androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxHeight().fillMaxWidth(0.42f)) {
                         drawCarView(picture, style, fitCar(picture, androidx.compose.ui.geometry.Rect(androidx.compose.ui.geometry.Offset.Zero, size)), ink, warn)
                     }
@@ -522,6 +526,9 @@ private fun CarHero(m: TopBarModel, wide: Boolean, onGo: (SettingsTab, List<Deep
         CompositionLocalProvider(LocalStatusChips provides true) { Grid(cards, columns = if (wide) 4 else 2) }
     }
 }
+
+/** The hero's solid fill: [cardHi] over [card] over the page, so a faint veil or a bare card stays what it is (#233). */
+internal fun heroBase(page: Color, card: Color, cardHi: Color): Color = cardHi.compositeOver(card.compositeOver(page.copy(alpha = 1f)))
 
 /** A titled card of the first page. */
 @Composable
@@ -637,6 +644,7 @@ private val SETTINGS_INDEX: List<SettingsEntry> by lazy {
         SettingsEntry(R.string.settings_appearance_title, SettingsTab.LOOK, detail = R.string.settings_appearance_detail),
         SettingsEntry(R.string.dash_effects_title, SettingsTab.LOOK),
         SettingsEntry(R.string.dash_motion_driving, SettingsTab.LOOK, detail = R.string.dash_motion_driving_detail),
+        SettingsEntry(R.string.wallpaper_title, SettingsTab.LOOK, detail = R.string.wallpaper_detail),
         SettingsEntry(R.string.start_anim_title, SettingsTab.LOOK, detail = R.string.start_anim_detail),
 
         SettingsEntry(R.string.dash_bar_auto_hide, SettingsTab.DASHBOARD, detail = R.string.dash_bar_auto_hide_detail),
@@ -667,6 +675,7 @@ private val SETTINGS_INDEX: List<SettingsEntry> by lazy {
         SettingsEntry(R.string.cams_kept_title, SettingsTab.DRIVING, listOf(Deep.KEPT_CAMERAS), detail = R.string.cams_kept_row_detail),
         SettingsEntry(R.string.limits_kept_title, SettingsTab.DRIVING, listOf(Deep.KEPT_LIMITS), detail = R.string.limits_kept_row_detail),
         SettingsEntry(R.string.fuel_nearest_first, SettingsTab.DRIVING, detail = R.string.fuel_nearest_first_detail),
+        SettingsEntry(R.string.settings_waze_rest, SettingsTab.DRIVING, detail = R.string.settings_waze_rest_detail, offered = { Edition.full && WazeWake.present }),
         SettingsEntry(R.string.settings_waze_wake, SettingsTab.DRIVING, detail = R.string.settings_waze_wake_detail, offered = { Edition.full && WazeWake.present }),
         SettingsEntry(R.string.wheel_title, SettingsTab.DRIVING, listOf(Deep.WHEEL), offered = { SteeringWheelStore.AVAILABLE }),
         SettingsEntry(R.string.keys_section, SettingsTab.DRIVING, offered = { Edition.full && KeyTargets.available() }),
@@ -704,6 +713,8 @@ private val SETTINGS_INDEX: List<SettingsEntry> by lazy {
         SettingsEntry(R.string.api_keys_title, SettingsTab.DEVICES, listOf(Deep.API_KEYS), detail = R.string.api_keys_search_detail),
         SettingsEntry(R.string.map_servers_title, SettingsTab.DRIVING, listOf(Deep.MAP_SERVERS)),
         SettingsEntry(R.string.mine_map_title, SettingsTab.DRIVING, listOf(Deep.MAP)), // MINE: #16
+        SettingsEntry(R.string.mapbox_title, SettingsTab.DRIVING, listOf(Deep.MAPBOX), detail = R.string.mapbox_detail),
+        SettingsEntry(R.string.map_colours_title, SettingsTab.DRIVING, detail = R.string.map_colours_detail),
         SettingsEntry(R.string.explore_title, SettingsTab.DIAGNOSTICS, listOf(Deep.EXPLORER), detail = R.string.explore_settings_detail),
         SettingsEntry(R.string.dead_strip_title, SettingsTab.LOOK, detail = R.string.dead_strip_detail),
         SettingsEntry(R.string.settings_sleep_title, SettingsTab.HEAD_UNIT, offered = { CarPower.available }),
@@ -745,6 +756,7 @@ private fun Deep.titleRes(): Int = when (this) {
     Deep.ABOUT -> R.string.settings_section_about
     Deep.UNIT_TOOLS -> R.string.settings_unit_tools
     Deep.MAP_SERVERS -> R.string.map_servers_title
+    Deep.MAPBOX -> R.string.mapbox_title
     Deep.API_KEYS -> R.string.api_keys_title
     Deep.HEAD_UNIT -> R.string.unit_card_title
     Deep.TPMS -> R.string.tpms_usb_title

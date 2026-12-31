@@ -12,7 +12,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowLeft
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Icon
@@ -33,6 +34,7 @@ import com.openauto.dash.link.KeepClip
 import com.openauto.dash.link.RoadScene
 import com.openauto.dash.link.RoadSketch
 import com.openauto.dash.roadwatch.RoadPicture
+import com.openauto.dash.roadwatch.RoadSign
 import com.openauto.dash.roadwatch.RoadRules
 import com.openauto.dash.roadwatch.RoadWarning
 import com.openauto.dash.vehicle.K
@@ -85,6 +87,8 @@ object RoadWatch {
     private val _sketch = MutableStateFlow<RoadPicture?>(null)
     /** The road as the phone draws it, for the Drawn road tile; null while the phone doesn't watch. */
     val sketch: StateFlow<RoadPicture?> = _sketch
+    /** The same moved on between the phone's drawings, for the tile to draw at its own pace ([RoadMotion.at]). */
+    val motion = com.openauto.dash.roadwatch.RoadMotion()
     /** The phone is watching the road and sending what it sees. */
     val live: StateFlow<Boolean> = _live
 
@@ -122,6 +126,8 @@ object RoadWatch {
                 if (on) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MyCarLook.backPng(app) }?.let {
                     PhoneLink.send(com.openauto.dash.link.OwnCarBack(java.util.Base64.getEncoder().encodeToString(it)))
                 }
+                // And the Mapbox token, for its 3D map.
+                if (on) ApiKeys.get(app, ApiService.MAPBOX).takeIf { it.isNotBlank() }?.let { PhoneLink.send(com.openauto.dash.link.MapboxToken(it)) }
             }
         }
         // The scenes stop coming when the phone stops: so do the warnings.
@@ -145,6 +151,7 @@ object RoadWatch {
     /** The phone's drawing of the road; its scenes, which come with it, say when it stops. */
     fun feed(sketch: RoadSketch) {
         sketchAt = SystemClock.elapsedRealtime()
+        synchronized(motion) { motion.feed(sketch.picture, SystemClock.uptimeMillis()) }
         _sketch.value = sketch.picture
     }
 
@@ -156,6 +163,7 @@ object RoadWatch {
             _live.value = true
             scene.signKmh?.let { SpeedLimit.sign(it) }
             if (scene.signEnd) SpeedLimit.endSign()
+            RoadSign.of(scene.sign)?.let { SpeedLimit.roadSign(it) }
             // The car's own speed when it gives one (the OBD, the CAN box), else the phone's GPS in the scene.
             _warning.value = rules.update(scene, carKmh?.toFloat(), indicating(), now)
             // And the car's word back to the phone, for the picture and the notes of its recording.
@@ -273,7 +281,9 @@ internal val RoadWarning.text: Int
 private val RoadWarning.icon: ImageVector
     get() = when (this) {
         RoadWarning.COLLISION -> Icons.Filled.Warning
-        RoadWarning.LANE_LEFT, RoadWarning.LANE_RIGHT -> Icons.Filled.SwapHoriz
+        // Physical sides, so never mirrored.
+        RoadWarning.LANE_LEFT -> Icons.Filled.KeyboardDoubleArrowLeft
+        RoadWarning.LANE_RIGHT -> Icons.Filled.KeyboardDoubleArrowRight
         RoadWarning.TOO_CLOSE -> Icons.Filled.DirectionsCar
         RoadWarning.MOVED_OFF, RoadWarning.GREEN_LIGHT -> Icons.Filled.Traffic
     }
@@ -301,14 +311,14 @@ internal fun RoadAlert(style: AlertStyle, warning: RoadWarning) {
                 Spacer(Modifier.width(14.dp))
                 Icon(warning.icon, contentDescription = null, tint = tint, modifier = Modifier.size(34.dp))
                 Spacer(Modifier.width(14.dp))
-                Text(text, color = DashColors.TextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                Text(text, color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.headlineSmall)
             }
         }
         AlertStyle.CARD -> AlertSurface(AlertStyle.CARD, tone = tint) {
             Row(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(warning.icon, contentDescription = null, tint = tint, modifier = Modifier.size(44.dp))
                 Spacer(Modifier.width(14.dp))
-                Text(text, color = DashColors.TextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                Text(text, color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.headlineSmall)
             }
         }
         else -> AlertSurface(AlertStyle.PILL, tone = tint) {

@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -50,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.AcUnit
@@ -93,6 +95,11 @@ import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Science
+import androidx.compose.material.icons.filled.Sos
+import androidx.compose.material.icons.filled.Flip
+import androidx.compose.material.icons.filled.Wifi
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.filled.SmartToy
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.SensorDoor
@@ -111,6 +118,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.DashboardCustomize
 import androidx.compose.material.icons.filled.DeveloperBoard
 import androidx.compose.material.icons.filled.Devices
+import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MonitorHeart
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
@@ -120,6 +128,8 @@ import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -205,7 +215,8 @@ internal enum class SettingsTab(@StringRes val titleRes: Int, val icon: ImageVec
 internal enum class Deep {
     CAR, CAR_LOOK, REVERSE, SIGNALS, AI, UPKEEP, EXPLORER, WHEEL, PLACES, LANGUAGE, SECOND_SCREEN, LPG, MY_READINGS,
     OBD, UNITS, ACCESS, ABOUT, UNIT_TOOLS, MAP_SERVERS, API_KEYS, HEAD_UNIT, TPMS, CAN, SENSOR_WATCH, KEPT_CAMERAS, KEPT_LIMITS,
-    MAP // MINE: #16
+    MAP, // MINE: #16
+    MAPBOX
 }
 
 /** Under this width the categories go along the top: a rail would leave the settings half a screen. */
@@ -301,6 +312,7 @@ internal fun SettingsScreen(
                         Deep.ABOUT -> AboutSheet(m, onDismiss = back)
                         Deep.UNIT_TOOLS -> UnitToolsSheet(m, onBootLogo = { bootLogo = true }, onDismiss = back)
                         Deep.MAP_SERVERS -> MapServersSheet(onDismiss = back)
+                        Deep.MAPBOX -> MapboxSheet(onDismiss = back)
                         Deep.API_KEYS -> ApiKeysSheet(onDismiss = back)
                         Deep.HEAD_UNIT -> HeadUnitSheet(onDismiss = back)
                         Deep.TPMS -> UsbTpmsSheet(onDismiss = back)
@@ -390,7 +402,7 @@ internal fun SettingsHeader(onClose: () -> Unit) {
         Text(
             stringResource(R.string.settings_title),
             color = DashColors.TextPrimary,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             style = MaterialTheme.typography.titleLarge
         )
     }
@@ -442,8 +454,7 @@ private fun SettingsRail(tab: SettingsTab, query: String, onQuery: (String) -> U
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    // Twelve categories under the title fit a 720 px screen.
-                    .heightIn(min = 44.dp)
+                    .heightIn(min = DashSize.Touch)
                     .clip(DashShape.Medium)
                     .then(if (chosen) Modifier.background(DashColors.AccentBrush) else Modifier)
                     .clickable(role = Role.Tab) { tap(); onChoose(t) }
@@ -734,6 +745,7 @@ private fun ObdRouteSetting() {
                 ObdRoute.UNIT -> Icons.Filled.Bluetooth
                 ObdRoute.USB -> Icons.Filled.Usb
                 ObdRoute.PHONE -> Icons.Filled.PhoneAndroid
+                ObdRoute.WIFI -> Icons.Filled.Wifi
             }
         },
         title = { option ->
@@ -743,6 +755,7 @@ private fun ObdRouteSetting() {
                     ObdRoute.UNIT -> R.string.settings_obd_route_unit
                     ObdRoute.USB -> R.string.settings_obd_route_usb
                     ObdRoute.PHONE -> R.string.settings_obd_route_phone
+                    ObdRoute.WIFI -> R.string.settings_obd_route_wifi
                 }
             )
         },
@@ -758,11 +771,27 @@ private fun ObdRouteSetting() {
     SwitchHint(
         when {
             chosen == ObdRoute.USB -> stringResource(R.string.settings_obd_route_usb_hint)
+            chosen == ObdRoute.WIFI -> stringResource(R.string.settings_obd_route_wifi_hint)
             offered != null -> stringResource(R.string.settings_obd_route_offered, offered!!)
             chosen == ObdRoute.UNIT -> stringResource(R.string.settings_obd_route_unit_hint)
             else -> stringResource(R.string.settings_obd_route_hint)
         }
     )
+    if (chosen == ObdRoute.WIFI) {
+        var address by remember { mutableStateOf(ObdBluetoothManager.wifiAddress()) }
+        OutlinedTextField(
+            value = address,
+            onValueChange = {
+                address = it.trim()
+                // Kept once it reads as host:port; the next dial uses it.
+                if (wifiEndpoint(address) != null) ObdBluetoothManager.setWifiAddress(address)
+            },
+            singleLine = true,
+            isError = wifiEndpoint(address) == null,
+            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, top = 8.dp),
+            colors = fieldColors()
+        )
+    }
 }
 
 /**
@@ -865,6 +894,8 @@ private fun LookPane(theme: ThemeState) {
     Spacer(Modifier.height(16.dp))
     LookLightAndEffects(theme)
     Spacer(Modifier.height(20.dp)) // MINE: #21
+    WallpaperSetting()
+    Spacer(Modifier.height(20.dp))
     StartAnimationSetting()
     Spacer(Modifier.height(20.dp))
     ScreenOrientationSetting()
@@ -1126,6 +1157,7 @@ private fun DrivingPane(m: TopBarModel, open: (Deep) -> Unit) {
     KeptLimitsRow { open(Deep.KEPT_LIMITS) }
     FuelOrderSetting()
     WazeWakeSetting()
+    MapColoursSetting()
     val servers by MapServers.current.collectAsState()
     SettingsRow(
         Icons.Filled.Dns, stringResource(R.string.map_servers_title),
@@ -1136,6 +1168,11 @@ private fun DrivingPane(m: TopBarModel, open: (Deep) -> Unit) {
         stringResource(R.string.mine_map_title),
         stringResource(R.string.mine_map_detail)
     ) { open(Deep.MAP) } // MINE: #16
+    // Only with a Mapbox token (Your API keys): without one there is no Mapbox map to set.
+    val context = LocalContext.current
+    if (remember { ApiKeys.get(context, ApiService.MAPBOX).isNotBlank() }) {
+        SettingsRow(Icons.Filled.Map, stringResource(R.string.mapbox_title), stringResource(R.string.mapbox_detail)) { open(Deep.MAPBOX) }
+    }
     // Every physical button together: what the wheel's do, then what the unit's own keys open.
     val keys = remember { Edition.full && KeyTargets.available() }
     val keysLocked = keys && !shellAccess().shell
@@ -1171,6 +1208,41 @@ private fun FuelOrderSetting() {
     ) { FuelPriceRepo.setNearestFirst(context, it) }
 }
 
+/** The dark map's colour set (issue 190), one chip each; the map changes at once. */
+@Composable
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+private fun MapColoursSetting() {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { MapServers.load(context) }
+    val chosen by MapServers.colours.collectAsState()
+    val title = stringResource(R.string.map_colours_title)
+    Column(Modifier.searchTarget(title).fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Palette, contentDescription = null, tint = DashColors.TextSecondary, modifier = Modifier.size(24.dp))
+            Spacer(Modifier.width(14.dp))
+            Column {
+                Text(title, color = DashColors.TextPrimary, style = MaterialTheme.typography.bodyLarge)
+                Text(stringResource(R.string.map_colours_detail), color = DashColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        FlowRow(Modifier.padding(start = 38.dp, top = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MapColours.entries.forEach { c ->
+                FilterChip(
+                    selected = c == chosen,
+                    onClick = { MapServers.saveColours(context, c) },
+                    label = { Text(stringResource(c.label)) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = DashColors.Accent.copy(alpha = 0.3f),
+                        labelColor = DashColors.TextSecondary,
+                        selectedLabelColor = DashColors.TextPrimary
+                    )
+                )
+            }
+        }
+    }
+    HorizontalDivider(color = DashColors.Line, modifier = Modifier.padding(horizontal = 12.dp))
+}
+
 /**
  * Waze opened afresh a while after the unit wakes ([WazeWake]): only where
  * Waze is installed, never in the Play edition (it closes another app through
@@ -1185,6 +1257,9 @@ private fun WazeWakeSetting() {
     LaunchedEffect(Unit) { WazeWake.load(context) }
     val setting by WazeWake.setting.collectAsState()
     val shell = shellAccess().shell
+    SettingsToggle(
+        Icons.Filled.VisibilityOff, stringResource(R.string.settings_waze_rest), stringResource(R.string.settings_waze_rest_detail), setting.restsHidden
+    ) { WazeWake.save(context, setting.copy(restsHidden = it)) }
     SettingsToggle(
         Icons.Filled.Autorenew, stringResource(R.string.settings_waze_wake),
         stringResource(if (shell) R.string.settings_waze_wake_detail else R.string.settings_waze_wake_locked),
@@ -1385,6 +1460,16 @@ private fun GeneralPane(m: TopBarModel, open: (Deep) -> Unit) {
     SettingsSection(stringResource(R.string.settings_section_expert))
     val experiments = Experiments.active()
     SettingsToggle(Icons.Filled.Science, stringResource(R.string.lab_experimental_title), stringResource(R.string.lab_experimental_detail), experiments) { Experiments.setOn(context, it) }
+    HudMirror.load(context)
+    val mirror by HudMirror.on.collectAsState()
+    SettingsToggle(Icons.Filled.Flip, stringResource(R.string.lab_mirror_title), stringResource(R.string.lab_mirror_detail), mirror) { HudMirror.setOn(context, it) }
+    CrashSos.load(context)
+    val sos by CrashSos.on.collectAsState()
+    SettingsToggle(Icons.Filled.Sos, stringResource(R.string.crash_setting), stringResource(R.string.crash_setting_detail), sos) { CrashSos.setOn(context, it) }
+    if (sos) {
+        val contact by CrashSos.contact.collectAsState()
+        SettingsRow(Icons.Filled.Person, stringResource(R.string.crash_contact), contact ?: stringResource(R.string.crash_contact_none)) { CrashSos.nextContact(context) }
+    }
 }
 
 /** For those who dig, at the end of General: Lab, the driver's own API keys, the map and route servers. */
@@ -1735,9 +1820,8 @@ internal fun updateTap(m: TopBarModel) {
 @Composable
 internal fun SettingsSection(title: String) {
     Text(
-        title.uppercase(),
+        title,
         color = DashColors.AccentInk,
-        letterSpacing = 0.08.em,
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.searchTarget(title).padding(start = 12.dp, top = 4.dp, bottom = 8.dp)
     )
@@ -1936,7 +2020,7 @@ internal fun StepperRow(
         Text(
             value,
             color = valueColor,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center,
             maxLines = 1,
             style = MaterialTheme.typography.bodyLarge,
@@ -2009,7 +2093,7 @@ internal fun SettingsToggle(icon: ImageVector, title: String, detail: String, ch
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(title, color = DashColors.TextPrimary, style = MaterialTheme.typography.bodyLarge)
-            Text(detail, color = DashColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
+            if (detail.isNotEmpty()) Text(detail, color = DashColors.TextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall)
         }
         Spacer(Modifier.width(12.dp))
         Switch(

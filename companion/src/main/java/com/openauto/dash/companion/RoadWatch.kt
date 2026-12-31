@@ -1,5 +1,6 @@
 package com.openauto.dash.companion
 
+import com.openauto.dash.roadwatch.FacadeMatch
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -20,6 +21,7 @@ import com.openauto.dash.link.RoadScene
 import com.openauto.dash.link.RoadSketch
 import com.openauto.dash.roadwatch.DrawnRoad
 import com.openauto.dash.roadwatch.GroundPlace
+import com.openauto.dash.roadwatch.Grey
 import com.openauto.dash.roadwatch.LightColour
 import com.openauto.dash.roadwatch.RoadPicture
 import com.openauto.dash.roadwatch.Seen
@@ -46,6 +48,8 @@ import com.openauto.dash.roadwatch.SignFinder
 import com.openauto.dash.roadwatch.SignKind
 import com.openauto.dash.roadwatch.Upright
 import com.openauto.dash.roadwatch.VehicleTracker
+import com.openauto.dash.roadwatch.ZoomLens
+import com.openauto.dash.roadwatch.Detection
 import java.nio.ByteBuffer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -95,7 +99,15 @@ data class RoadView(
     val outlines: List<com.openauto.dash.roadwatch.Outline> = emptyList(),
     val carX: Float = 0.5f,
     /** The road as the 3D road draws it ([DrawnScene]), while the car's Experimental features are on. */
-    val picture: RoadPicture = RoadPicture()
+    val picture: RoadPicture = RoadPicture(),
+    /** Where the phone is and which way the car heads (latitude, longitude, degrees from north), for the 3D map; null while not known. */
+    val place: DoubleArray? = null,
+    /**
+     * The car's road as the 3D road draws it, its corners rounded and bent to the curve the car drives (latitude,
+     * longitude pairs, from behind the car on ahead), and half its width: the 3D map draws it over the map's own.
+     */
+    val road: List<Double>? = null,
+    val roadHalfM: Float = 0f
 )
 
 class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
@@ -119,9 +131,15 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
     /** The HUD view is shown: the lane model reads every other frame for it ([RoadMasks]). */
     @Volatile var hud = false
     private var masks: RoadMasks? = null
-    private var seenRoad: com.openauto.dash.roadwatch.SeenRoad? = null
+    @Volatile private var seenRoad: com.openauto.dash.roadwatch.SeenRoad? = null
+    /** The HUD's two models run here, off the camera's thread; they alone touch [masks] and [outliner] until [close]. */
+    private val hudThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val hudBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var hudFrame: ByteBuffer? = null
+    private var hudLooks = 0
     private var outliner: VehicleOutlines? = null
-    private var outlines: List<com.openauto.dash.roadwatch.Outline> = emptyList()
+    private var facer: VehicleFacing? = null
+    @Volatile private var outlines: List<com.openauto.dash.roadwatch.Outline> = emptyList()
     /**
      * The frame stands taller than wide: the phone upright in its holder.
      * Its width then spans the camera's narrower side, and the car sits
@@ -139,11 +157,21 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
     private val signs = SignReader(app, SignReader.dir(app))
     private var frameCount = 0L
     /** A sign was seen: until then, signs are looked for on every frame, not every few. */
-    private var signBurstUntil = 0L
+    @Volatile private var signBurstUntil = 0L
+    /**
+     * The signs are looked for on a thread of their own, on its copy of the frame: a quarter of a hot phone's time for a
+     * frame (25 of 138 ms, 2026-12-04), which the vehicles no longer wait for. A frame that comes while it works is not
+     * looked at for signs.
+     */
+    private val signThread = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val signBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var signFrame: ByteBuffer? = null
     /** How long each part of a frame takes, ms (running averages): for the speed report. */
-    private val took = FloatArray(4)
+    private val took = FloatArray(5)
+    private val drawParts = FloatArray(5)
     /** The detector looks at the horizon closely every other frame; the tracker carries each vehicle over the frames a look misses it. */
     private var horizonLook = false
+    private var farLook = false
     /** Night, from the road's brightness: on under [DARK_LUMA] for a while, off again over [LIGHT_LUMA]. */
     private var dark = false
     private var darkSince = -1L
@@ -158,7 +186,16 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
     private var trial = Trial.GPU
     private var trialFrames = 0
     private var gpuMs = 0f
-    private enum class Trial { GPU, CPU, DONE }
+    /**
+     * Timed again once the phone is hot and the finder has slowed well past its time when chosen ([HOT]): the
+     * processor slows more than the graphics chip as the phone heats (41 ms cool, 124 ms hot, 2026-12-09). The time it
+     * was chosen at, when it was last timed, and while the other is timed, the one it runs against.
+     */
+    private var chosenMs = 0f
+    private var timedAt = 0L
+    private var otherMs = 0f
+    private var otherGpu = false
+    private enum class Trial { NPU, GPU, CPU, HOT, DONE }
 
     private val _view = MutableStateFlow(RoadView())
     val view: StateFlow<RoadView> = _view
@@ -178,10 +215,15 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
     /** Where the GPS last put the car, for the map under the 3D road, and the way it was last heading. */
     @Volatile private var fix: Location? = null
     @Volatile private var bearing: Float? = null
+    /** How far the gyroscope had turned ([PhoneHeading.radians]) when the GPS last gave [bearing]. */
+    @Volatile private var bearingTurn: Float? = null
     /** What the detector saw beside the vehicles in the last frame, and those things followed from frame to frame. */
     private val beside = ArrayList<Seen>()
     private val composer = com.openauto.dash.roadwatch.RoadComposer()
     private var travelledM = 0f
+    /** When the sign's limit now shown was read ([RoadSigns.at]), and how far the car has driven since. */
+    private var signReadAt = 0L
+    private var sinceSignM = 0f
     /** A test with the phone standing still: a video is watched, not the road. */
     private var desk = false
     /** The lanes beside the car's own, learned from where traffic drives, and the stretch of road they are of. */
@@ -192,6 +234,8 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
     private var farSince = 0L
     private var lanesSector = -1
     private var frameAt = 0L
+    /** The phone's thermal status (PowerManager's, 0 none to 6 shutdown), read once a second: [paceGapMs]. */
+    private var heat = 0
     private var sketchAt = 0L
     private val sketchWaiting = java.util.concurrent.atomic.AtomicBoolean()
     private var locations: LocationManager? = null
@@ -200,7 +244,10 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
             speedKmh = if (location.hasSpeed()) location.speed * 3.6f else null
             speedAt = SystemClock.elapsedRealtime()
             // The heading only while the car moves: standing still, the GPS's is noise.
-            if (location.hasBearing() && location.speed > MOVING_MPS) bearing = location.bearing
+            if (location.hasBearing() && location.speed > MOVING_MPS) {
+                bearing = location.bearing
+                bearingTurn = PhoneHeading.radians
+            }
             fix = location
             recorder?.location(location)
         }
@@ -246,10 +293,15 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
 
     @Volatile private var horizonSet = prefs.getBoolean(KEY_HORIZON_SET, false)
 
+    /** This run's drawn vehicles are going to a DrawnLog file. */
+    @Volatile private var logging = false
+
     @SuppressLint("MissingPermission")
     fun start() {
+        DrawnLog.load(app)
         BuildingLooks.load(app)
         BuildingWalls.load(app)
+        WallTextures.load(app)
         RoadLanes.load(app)
         val ok = ContextCompat.checkSelfPermission(app, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
         val lm = app.getSystemService(LocationManager::class.java)
@@ -265,6 +317,8 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
     fun stop() {
         locations?.let { runCatching { it.removeUpdates(listener) } }
         locations = null
+        if (logging) DrawnLog.stop()
+        logging = false
         RoadSigns.clear()
         PhoneHeading.stop(app)
         // The horizon only once learned: a few seconds of single sightings would start the next drive
@@ -292,9 +346,60 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
         stop()
         detector?.close()
         detector = null
+        signThread.shutdown()
         signs.close()
+        // The look under way ends before its models are closed.
+        hudThread.shutdown()
+        runCatching { hudThread.awaitTermination(2, java.util.concurrent.TimeUnit.SECONDS) }
         masks?.close()
         outliner?.close()
+        facer?.close()
+    }
+
+    /**
+     * The zoom lens's frames ([RoadWatchActivity] binds it beside the main one where the phone gives both at once):
+     * its picture is the middle [share] of the main one ([ZoomLens]). Only the frame a far look waits for is kept, as RGBA.
+     */
+    fun zoomFrame(image: android.media.Image, share: Float) {
+        try {
+            if (!zoomWanted) return
+            val (y, u, v) = image.planes
+            val size = image.width * image.height * 4
+            // Into the buffer not being looked at, then the two change places: the camera's thread never waits for this.
+            val spare = zoomSpare?.takeIf { it.capacity() == size } ?: ByteBuffer.allocateDirect(size)
+            yuvToRgba(y.buffer, u.buffer, v.buffer, image.width, image.height, y.rowStride, u.rowStride, u.pixelStride, spare)
+            synchronized(zoomLock) {
+                zoomSpare = zoomCopy
+                zoomCopy = spare
+                // shortcut: turned as the main lens's frames are (the two sit the same way in every phone seen); read its own turn if one differs.
+                zoomShape = intArrayOf(image.width, image.height, image.width * 4, turned)
+                zoomShare = share
+                zoomAt = SystemClock.elapsedRealtime()
+            }
+            zoomWanted = false
+        } finally {
+            image.close()
+        }
+    }
+
+    /** How the main lens's frames are turned, degrees. */
+    @Volatile private var turned = 0
+
+    @Volatile private var zoomWanted = false
+    private val zoomLock = Any()
+    private var zoomCopy: ByteBuffer? = null
+    private var zoomSpare: ByteBuffer? = null
+    private var zoomShape = IntArray(4)
+    private var zoomShare = 0f
+    private var zoomAt = 0L
+
+    /** The far look through the zoom lens: the vehicles about the horizon, where the main picture has them; null with no fresh frame of it. */
+    private fun zoomLook(vehicles: RoadDetector, horizonY: Float, now: Long): List<Detection>? = synchronized(zoomLock) {
+        val copy = zoomCopy?.takeIf { now - zoomAt < ZOOM_FRESH_MS } ?: return null
+        val y = ZoomLens.horizon(horizonY, zoomShare) ?: return null
+        val (w, h, stride, rotation) = zoomShape
+        RoadStats.zoomLooks++
+        vehicles.detect(copy, w, h, stride, rotation, horizonY = y).map { it.copy(box = ZoomLens.toMain(it.box, zoomShare)) }
     }
 
     override fun analyze(image: ImageProxy) {
@@ -325,7 +430,10 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
 
     private fun read(buffer: ByteBuffer, w: Int, h: Int, rowStride: Int, rotation: Int) {
         val now = SystemClock.elapsedRealtime()
+        // No more frames read than the road needs: the rest of the camera's are let go, and the phone stays cool.
+        if (now - frameAt < paceGapMs(heat)) return
         val started = SystemClock.elapsedRealtimeNanos()
+        turned = rotation
         newBonnet?.let {
             band = band.copy(bonnetY = it)
             newBonnet = null
@@ -334,9 +442,11 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
         if (!detectorTried) {
             detectorTried = true
             detector?.close()
-            detector = RoadDetector.open(app)
-            trial = if (detector?.onGpu == true) Trial.GPU else Trial.DONE
+            detector = RoadDetector.open(app, onNpu = true)
+            trial = if (detector?.onNpu == true) Trial.NPU else if (detector?.onGpu == true) Trial.GPU else Trial.DONE
             trialFrames = 0
+            // No graphics chip to run on: nothing to time again either.
+            chosenMs = 0f
         }
         val uprightW = Upright.width(w, h, rotation)
         val uprightH = Upright.height(w, h, rotation)
@@ -370,43 +480,125 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
         val vehicles = detector
         val beforeVehicles = SystemClock.elapsedRealtimeNanos()
         // The vehicles first: the lane is looked for around them, not on them.
-        val found = vehicles?.detect(buffer, w, h, rowStride, rotation, (band.horizonY + band.bonnetY) / 2, band.horizonY.takeIf { horizonLook }, beside.also { it.clear() }.takeIf { RoadTelemetry.experimental.value })
-            ?.let { tracks.update(it, now) }
-        horizonLook = horizonLookAt(frameCount + 1)
-        // For the HUD view only, every other frame: the lane model costs as much again as the rest of a frame.
-        if (!hud) seenRoad = null
-        else if (frameCount % 2 == 0L || seenRoad == null) {
-            seenRoad = runCatching { (masks ?: RoadMasks(app).also { masks = it }).read(buffer, w, h, rowStride, rotation, band) }.getOrNull()
+        beside.clear()
+        // Tried on the road (DrawnLog.farEvery): the far look on every frame beside the main one; not with YOLOX-M, too hot twice a frame.
+        val farEvery = DrawnLog.farEvery && vehicles?.big == false
+        val main = (vehicles?.takeIf { farLook }?.let { zoomLook(it, band.horizonY, now) }
+            ?: vehicles?.detect(buffer, w, h, rowStride, rotation, (band.horizonY + band.bonnetY) / 2, band.horizonY.takeIf { horizonLook }, beside.takeIf { RoadTelemetry.experimental.value }, far = farLook))
+        val far = vehicles?.takeIf { farEvery }?.let { v ->
+            zoomLook(v, band.horizonY, now) ?: v.takeIf { RoadDetector.hasFar(uprightW, uprightH) }?.detect(buffer, w, h, rowStride, rotation, horizonY = band.horizonY, far = true)
         }
-        // Every frame: a vehicle's outline must move with it, and the model is small.
-        outlines = if (!hud) emptyList() else runCatching { (outliner ?: VehicleOutlines(app).also { outliner = it }).read(buffer, w, h, rowStride, rotation, found.orEmpty(), band) }.getOrDefault(emptyList())
+        val found = (if (main != null && far != null) ZoomLens.merge(main, far) else main)?.let { tracks.update(it, now) }
+        horizonLook = horizonLookAt(frameCount + 1)
+        // Every other horizon look is the far look, on a frame fine enough for one: the square keeps its turn, for what is near.
+        farLook = !farEvery && horizonLook && (frameCount + 1) % 4 == 3L && RoadDetector.hasFar(uprightW, uprightH)
+        // The zoom lens's next frame is kept for it.
+        if (farLook || farEvery) zoomWanted = true
+        RoadStats.frame = "${uprightW}x$uprightH"
+        RoadStats.hasFar = RoadDetector.hasFar(uprightW, uprightH)
+        // For the HUD view only, on a thread of their own on its copy of the frame, as the signs are: the lane model
+        // costs as much again as the rest of a frame, and only shows. An outline is its box's of a frame ago.
+        if (!hud) {
+            seenRoad = null
+            outlines = emptyList()
+        } else if (hudBusy.compareAndSet(false, true)) {
+            val copy = hudFrame?.takeIf { it.capacity() == buffer.capacity() } ?: ByteBuffer.allocateDirect(buffer.capacity()).also { hudFrame = it }
+            copy.clear()
+            copy.put(buffer.duplicate().apply { rewind() })
+            copy.rewind()
+            val boxes = found.orEmpty()
+            runCatching {
+                hudThread.execute {
+                    // The lane model on every other look.
+                    if (hudLooks++ % 2 == 0 || seenRoad == null) {
+                        seenRoad = runCatching { (masks ?: RoadMasks(app).also { masks = it }).read(copy, w, h, rowStride, rotation, band) }.getOrNull()
+                    }
+                    outlines = runCatching { (outliner ?: VehicleOutlines(app).also { outliner = it }).read(copy, w, h, rowStride, rotation, boxes, band) }.getOrDefault(emptyList())
+                    hudBusy.set(false)
+                }
+            }.onFailure { hudBusy.set(false) }
+        }
         if (vehicles != null && trial != Trial.DONE && ++trialFrames >= TRIAL_FRAMES) {
             trialFrames = 0
-            if (trial == Trial.GPU) {
+            if (trial == Trial.NPU) {
+                // The NPU kept when quicker than the processor ever was (41 ms on a cool S25); else the chip and the processor timed.
+                RoadStats.npuMs = vehicles.runMs
+                if (vehicles.runMs <= (if (vehicles.big) BIG_KEEP_MS else NPU_KEEP_MS)) trial = Trial.DONE
+                else if (vehicles.big) {
+                    // YOLOX-M too slow on this phone: YOLOX-S on the NPU, timed the same way.
+                    vehicles.close()
+                    detector = RoadDetector.open(app, onNpu = true, big = false)
+                    trial = if (detector?.onNpu == true) Trial.NPU else if (detector?.onGpu == true) Trial.GPU else Trial.DONE
+                } else {
+                    vehicles.close()
+                    detector = RoadDetector.open(app)
+                    trial = if (detector?.onGpu == true) Trial.GPU else Trial.DONE
+                }
+            } else if (trial == Trial.GPU) {
                 gpuMs = vehicles.runMs
                 vehicles.close()
                 detector = RoadDetector.open(app, onGpu = false)
                 trial = Trial.CPU
-            } else {
+            } else if (trial == Trial.CPU) {
                 // The processor's time against the graphics chip's: back to the chip if it was faster.
                 if (gpuMs < vehicles.runMs) {
                     vehicles.close()
                     detector = RoadDetector.open(app, onGpu = true)
                 }
                 RoadStats.trial(gpuMs, vehicles.runMs)
+                chosenMs = minOf(gpuMs, vehicles.runMs)
+                timedAt = now
+                trial = Trial.DONE
+            } else {
+                // Hot: the other one's time against the one that ran; back to that one if it is still the faster.
+                val ms = vehicles.runMs
+                if (otherMs < ms) {
+                    vehicles.close()
+                    detector = RoadDetector.open(app, onGpu = otherGpu)
+                }
+                if (otherGpu) RoadStats.trial(otherMs, ms) else RoadStats.trial(ms, otherMs)
+                chosenMs = minOf(ms, otherMs)
+                timedAt = now
                 trial = Trial.DONE
             }
+        } else if (vehicles != null && trial == Trial.DONE && chosenMs > 0f && now - timedAt >= RETIME_EVERY_MS &&
+            vehicles.runMs > chosenMs * RETIME_SLOWER &&
+            (app.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_MODERATE
+        ) {
+            // (Switching to the graphics chip stalls the picture a second or two: once in a while, not on every frame.)
+            otherMs = vehicles.runMs
+            otherGpu = vehicles.onGpu
+            timedAt = now
+            vehicles.close()
+            detector = RoadDetector.open(app, onGpu = !otherGpu)
+            trial = Trial.HOT
+            trialFrames = 0
         }
         val beforeSigns = SystemClock.elapsedRealtimeNanos()
         // A round red sign big enough to read: the biggest one goes to the reader. Once one is seen, every
         // frame is looked at for a while: at 80 km/h a sign is big enough to read for under a second.
-        // The sign that ends a limit needs no reading: seen, it goes to the reader's count straight away.
-        if (frameCount++ % SIGN_EVERY == 0L || now < signBurstUntil) {
-            val spots = SignFinder.find(buffer, w, h, rowStride, rotation, band.bonnetY)
-                .filter { it.kind == SignKind.END || it.sidePx >= SignFinder.MIN_SIDE_PX }
-            if (spots.isNotEmpty()) signBurstUntil = now + SIGN_BURST_MS
-            spots.filter { it.kind == SignKind.LIMIT }.maxByOrNull { it.sidePx }?.let { signs.read(buffer, w, h, rowStride, rotation, it) }
-            if (spots.any { it.kind == SignKind.END }) signs.sawEnd()
+        // The sign that ends a limit has no number to read: the classifier says whether a spot is one ([SignReader.sawEnds]).
+        if ((frameCount++ % SIGN_EVERY == 0L || now < signBurstUntil) && signBusy.compareAndSet(false, true)) {
+            // The camera takes the frame back when this one returns: the signs' thread reads a copy.
+            val copy = signFrame?.takeIf { it.capacity() == buffer.capacity() } ?: ByteBuffer.allocateDirect(buffer.capacity()).also { signFrame = it }
+            copy.clear()
+            copy.put(buffer.duplicate().apply { rewind() })
+            copy.rewind()
+            val bottom = band.bonnetY
+            runCatching {
+                signThread.execute {
+                    runCatching {
+                        val spots = SignFinder.find(copy, w, h, rowStride, rotation, bottom)
+                            .filter { it.kind == SignKind.END || it.sidePx >= SignFinder.MIN_SIDE_PX }
+                        val limit = spots.filter { it.kind == SignKind.LIMIT }.maxByOrNull { it.sidePx }
+                        limit?.let { signs.read(copy, w, h, rowStride, rotation, it) }
+                        val ended = signs.sawEnds(copy, w, h, rowStride, rotation, spots.filter { it.kind == SignKind.END })
+                        // (Not for every end spot the finder has: it has a dozen on any frame, and the burst never ended.)
+                        if (limit != null || ended) signBurstUntil = now + SIGN_BURST_MS
+                    }
+                    signBusy.set(false)
+                }
+            }.onFailure { signBusy.set(false) }
         }
         val beforeLane = SystemClock.elapsedRealtimeNanos()
         // Only the sure vehicles hide the road from the lane finder: a doubtful box would take a line with it.
@@ -436,6 +628,7 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
             vehicles = vehicles != null,
             signKmh = RoadSigns.fresh(SIGN_SEND_MS, now),
             signEnd = RoadSigns.endFresh(SIGN_SEND_MS, now),
+            sign = RoadSigns.signFresh(SIGN_SEND_MS, now)?.label,
             // By the frame before's picture: the lights are read after the scene is made.
             greenAhead = _view.value.picture.greenAhead
         )
@@ -457,7 +650,13 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
 
         // The 3D road, while the car's Experimental features are on: the vehicles where the drawn road puts them, what stands
         // beside them put on the road in metres, a traffic light's lit lamp read off the frame, and the map under it all.
-        travelledM = (travelledM + (speed ?: 0f) / 3.6f * ((now - frameAt).coerceIn(0L, 500L) / 1000f)) % 9_000f
+        val beforeDrawing = SystemClock.elapsedRealtimeNanos()
+        // Where the drawing's time goes (RoadStats.drawParts): the map, its buildings, the facing model, the composer.
+        var atMap = beforeDrawing; var atBuildings = beforeDrawing; var atFaces = beforeDrawing; var atComposed = beforeDrawing
+        val movedM = (speed ?: 0f) / 3.6f * ((now - frameAt).coerceIn(0L, 500L) / 1000f)
+        travelledM = (travelledM + movedM) % 9_000f
+        // A sign's limit holds as far as the car holds it (SpeedLimit.SIGN_HOLD_M there): further on it is another road's.
+        if (RoadSigns.at != signReadAt) { signReadAt = RoadSigns.at; sinceSignM = 0f } else sinceSignM += movedM
         frameAt = now
         // The detector looks at a square out of the picture: all of an upright one's width, three quarters of a wide one's.
         val across = minOf(1f, uprightH.toFloat() / uprightW)
@@ -481,14 +680,40 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
             // At a desk the speed is a guess, and the video's car may well drive slower: half of it, so a car that comes is not
             // taken for a parked one.
             val ownMps = (speed ?: 0f) / 3.6f * if (desk) 0.5f else 1f
+            place = carried(speed, now)
             val mapNow = mapAround(speed, now)
+            drawnMap = mapNow
+            atMap = SystemClock.elapsedRealtimeNanos()
+            // The 3D map's buildings: now and then, by day and on the move, the street ahead for the car's Gemini to describe,
+            // with where each map building shows on the photo, so each takes its own description.
+            place?.let { p ->
+                if (!desk && !dark && RoadTelemetry.experimental.value && (speed ?: 0f) >= LOOK_KMH && StreetLooks.also { it.load(app) }.due(p, now)) {
+                    val half = Math.tan(Math.toRadians(hfov / 2.0)).toFloat()
+                    val inView = mapNow?.let { FacadeMatch.inView(it.buildings, lanes.carX, half) }.orEmpty()
+                    StreetLooks.ask(app, buffer, w, h, rowStride, rotation, p, inView, lanes.carX, half, mapNow)
+                }
+            }
             val around = mapNow?.let { map ->
                 val half = Math.tan(Math.toRadians(hfov / 2.0)).toFloat()
                 val view = WallPhoto.View(lanes.carX, band.horizonY, half, aspect)
                 // A photo only by day and while the GPS knows where the car is and which way it heads.
                 val clear = !dark && bearing != null && (fix?.takeIf { it.hasAccuracy() }?.accuracy ?: 99f) <= PHOTO_ACCURACY_M
                 map.copy(buildings = map.buildings.map { b ->
+                    // Rebuilt as Gemini described its street: no camera colour nor photo of it then.
+                    val style = if (b.id == 0L) null else StreetLooks.styleFor(b.id)
+                    if (style != null) com.openauto.dash.roadwatch.rebuilt(b, style).takeIf { it.style != null }?.let { return@map it }
                     if (clear && b.id != 0L) WallPhoto.best(b, view)?.let { p ->
+                        // Sharper, for the car's World in 3D: once a wall, where the whole of it is seen.
+                        val wide = (p.width * uprightW).toInt()
+                        if (!map.originLat.isNaN() && WallTextures.wanted(b.id, p.wall, wide, now) &&
+                            found.orEmpty().none { it.box.right > p.left && it.box.left < p.right && it.box.bottom > p.top && it.box.top < p.bottom } &&
+                            !WallPhoto.hidden(b, p.wall, map.buildings)
+                        ) {
+                            WallTextures.keep(b.id, p.wall, wide, WallPhoto.place(b, p.wall, map.originLat, map.originLon, map.frameDeg), WallPhoto.texture(b, p.wall, view) { u, v ->
+                                val i = Upright.index((u * uprightW).toInt().coerceIn(0, uprightW - 1), (v * uprightH).toInt().coerceIn(0, uprightH - 1), w, h, rowStride, rotation)
+                                ((buffer.get(i).toInt() and 255) shl 16) or ((buffer.get(i + 1).toInt() and 255) shl 8) or (buffer.get(i + 2).toInt() and 255)
+                            }, now)
+                        }
                         // Wider than the one held, and no vehicle before the wall.
                         if (BuildingWalls.wanted(b.id, p.width) && found.orEmpty().none { it.box.right > p.left && it.box.left < p.right && it.box.bottom > p.top && it.box.top < p.bottom }) {
                             BuildingWalls.save(b.id, p.wall, p.width, WallPhoto.sample(b, p.wall, view) { u, v ->
@@ -500,8 +725,11 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
                     // Its colour is asked of the camera only where the map doesn't give it.
                     if (b.id != 0L && b.look == 0 && BuildingLooks.of(b.id) == 0) {
                         // Where the map puts it in the camera's picture: its middle, two metres above the camera.
-                        val x = b.ring.filterIndexed { i, _ -> i % 2 == 0 }.average().toFloat()
-                        val z = b.ring.filterIndexed { i, _ -> i % 2 == 1 }.average().toFloat()
+                        var x = 0f
+                        var z = 0f
+                        for (i in 0 until b.ring.size - 1 step 2) { x += b.ring[i]; z += b.ring[i + 1] }
+                        x /= b.ring.size / 2
+                        z /= b.ring.size / 2
                         val u = lanes.carX + x / (z * 2 * half)
                         val v = band.horizonY - 2f / (z * 2 * half) / aspect
                         // Near enough to fill some of the picture, in it, and no vehicle in front of it.
@@ -519,6 +747,7 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
             // (The live style: none of the map is drawn, the road bends as the lane's lines lean.)
             }.let { composer.steadied(it.takeUnless { live }, lane, band, aspect, lanes.carX, Math.tan(Math.toRadians(hfov / 2.0)).toFloat(), speed, now) }
             // The road's lanes, with or without lines on it: where vehicles were seen to drive, remembered by stretch of road.
+            atBuildings = SystemClock.elapsedRealtimeNanos()
             val heading = bearing
             val cell = if (desk || heading == null) null else fix?.let { RoadLanes.key(it.latitude, it.longitude, heading) }
             if (cell != null && cell != lanesCell) {
@@ -529,19 +758,34 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
                 lanesCell = cell
                 RoadLanes.of(cell)?.let { laneLearner.known(it.first, it.second) }
             }
+            // Which end each vehicle shows, by the facing network (none while it will not load: the lamps' word then).
+            val faces = runCatching { (facer ?: VehicleFacing(app).also { facer = it }).read(buffer, w, h, rowStride, rotation, found.orEmpty()) }.getOrNull()
+            atFaces = SystemClock.elapsedRealtimeNanos()
+            composer.oncomingShown = prefs.getBoolean(RoadViewChoice.KEY_ONCOMING, true)
             val drawn = composer.compose(
                 found.orEmpty(), placed, seen, band, lane, lanes.carX, hfov, aspect, across,
-                (speed ?: 0f) / 3.6f, ownMps, mapNow, around, offRoad, warning, travelledM, now, sighting.leftSupport, sighting.rightSupport
-            ) { fx, fy ->
-                // The frame's colour there, for each vehicle's own.
-                val i = Upright.index((fx * uprightW).toInt().coerceIn(0, uprightW - 1), (fy * uprightH).toInt().coerceIn(0, uprightH - 1), w, h, rowStride, rotation)
-                ((buffer.get(i).toInt() and 255) shl 16) or ((buffer.get(i + 1).toInt() and 255) shl 8) or (buffer.get(i + 2).toInt() and 255)
-            }
+                (speed ?: 0f) / 3.6f, ownMps, mapNow, around, offRoad, warning, travelledM, now, sighting.leftSupport, sighting.rightSupport,
+                rgb = { fx, fy ->
+                    // The frame's colour there, for each vehicle's own.
+                    val i = Upright.index((fx * uprightW).toInt().coerceIn(0, uprightW - 1), (fy * uprightH).toInt().coerceIn(0, uprightH - 1), w, h, rowStride, rotation)
+                    ((buffer.get(i).toInt() and 255) shl 16) or ((buffer.get(i + 1).toInt() and 255) shl 8) or (buffer.get(i + 2).toInt() and 255)
+                },
+                // The frame's brightness (its green) at a pixel, for how each vehicle's picture grows.
+                grey = Grey { x, y -> buffer.get(Upright.index(x, y, w, h, rowStride, rotation) + 1).toInt() and 255 }, greyW = uprightW, greyH = uprightH,
+                faces = faces?.let { f -> { id -> f[id] } }
+            )
             if (cell != null) RoadLanes.learned(cell, laneLearner.lanes(-1), laneLearner.lanes(1))
+            atComposed = SystemClock.elapsedRealtimeNanos()
             drawn
         }
         // To the recorder, for a clip to hold the drawing beside the video.
-        if (RoadTelemetry.experimental.value) recorder?.picture(picture, band.horizonY, lanes.carX, hfov)
+        if (RoadTelemetry.experimental.value) recorder?.picture(picture, band.horizonY, lanes.carX, hfov, RoadStats.noMap.takeIf { drawnMap == null })
+        if (RoadTelemetry.experimental.value && !desk) {
+            if (!logging) DrawnLog.start(app, now).also { logging = true }
+            DrawnLog.frame(picture, now, speed)
+        }
+        // The walls photographed, to the linked car's World in 3D.
+        if (RoadTelemetry.experimental.value && LinkServer.state.value is LinkState.Connected) WallTextures.send(now)
         // To the linked car's Drawn road tile, a few times a second.
         if (RoadTelemetry.experimental.value && now - sketchAt >= SKETCH_EVERY_MS && LinkServer.state.value is LinkState.Connected && !sketchWaiting.get()) {
             sketchAt = now
@@ -550,28 +794,47 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
         }
 
         val done = SystemClock.elapsedRealtimeNanos()
-        val parts = floatArrayOf((beforeSigns - beforeVehicles) / 1e6f, (beforeLane - beforeSigns) / 1e6f, (done - beforeLane) / 1e6f, (done - started) / 1e6f)
+        val parts = floatArrayOf((beforeSigns - beforeVehicles) / 1e6f, (beforeLane - beforeSigns) / 1e6f, (beforeDrawing - beforeLane) / 1e6f, (done - started) / 1e6f, (done - beforeDrawing) / 1e6f)
         for (k in took.indices) took[k] = if (took[k] == 0f) parts[k] else took[k] * 0.9f + parts[k] * 0.1f
+        if (atComposed > beforeDrawing) {
+            val draw = floatArrayOf((atMap - beforeDrawing) / 1e6f, (atBuildings - atMap) / 1e6f, (atFaces - atBuildings) / 1e6f, (atComposed - atFaces) / 1e6f, (done - atComposed) / 1e6f)
+            for (k in drawParts.indices) drawParts[k] = if (drawParts[k] == 0f) draw[k] else drawParts[k] * 0.9f + draw[k] * 0.1f
+            RoadStats.drawParts = drawParts.copyOf()
+        }
         frames++
         if (now - framesSince >= 1_000L) {
             fps = frames
             frames = 0
             framesSince = now
-            RoadStats.update(fps, vehicles, took) { app.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: -1 }
+            heat = app.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0
+            RoadStats.keepIn(app.filesDir)
+            RoadStats.update(fps, vehicles, took) { minute ->
+                val battery = app.registerReceiver(null, android.content.IntentFilter(android.content.Intent.ACTION_BATTERY_CHANGED))
+                minute.copy(
+                    heat = heat,
+                    battC = (battery?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10f,
+                    charging = (battery?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0,
+                    recording = recorder != null, dimmed = RoadStats.dimmed
+                )
+            }
         }
+        val onRoad = onRoad
         _view.value = RoadView(
             frameW = uprightW, frameH = uprightH,
             band = band, lane = lane, lead = lead, warning = warning,
             vehicles = vehicles != null, speedKmh = speed, fps = fps, horizonSet = horizonSet,
             found = found.orEmpty(), carX = lanes.carX, seen = seenRoad, outlines = outlines,
-            signKmh = RoadSigns.kmh,
+            signKmh = RoadSigns.kmh.takeIf { sinceSignM < SIGN_HOLD_M },
             signEnd = RoadSigns.endFresh(SIGN_SHOW_MS, now),
             vfovDeg = if (tall) hfovWide else hfovTall,
             dashboardTop = dashboardTop,
             pillar = pillar,
             dark = dark,
             placed = placed,
-            picture = picture
+            picture = picture,
+            place = onRoad?.first ?: place,
+            road = onRoad?.second,
+            roadHalfM = onRoad?.let { drawnMap?.halfWidth } ?: 0f
         )
     }
 
@@ -588,28 +851,78 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
         if (dark && lightSince >= 0 && now - lightSince >= NIGHT_FOR_MS) dark = false
     }
 
+    /** Where the car is now, as [RoadView.place]: the last fix carried on along the heading; null at a desk or with no fresh fix. */
+    private fun carried(speedKmh: Float?, now: Long): DoubleArray? {
+        // At a desk the map is not the video's road.
+        if (desk) return null
+        val at = fix ?: return null
+        val age = now - speedAt
+        // Standing still, the phone's GPS may give no new place for a while: at the lights the map went 4 s after the car
+        // stopped, and the town was drawn as open country (20261204-133829). The car is where it was, unless it says it moves.
+        val stood = at.speed < MOVING_MPS && (RoadTelemetry.fresh(now)?.speedKmh ?: 0) < MOVING_MPS * 3.6f
+        if (age > (if (stood) STOOD_FIX_MS else FIX_FRESH_MS)) return null
+        var lat = at.latitude
+        var lon = at.longitude
+        // The 3D map turns as the phone does: the GPS's last heading, turned on by the gyroscope since; the compass before any.
+        val turn = PhoneHeading.radians?.let { r -> bearingTurn?.let { Math.toDegrees((r - it).toDouble()).toFloat() } } ?: 0f
+        val heading = bearing?.let { (it + turn + 360f) % 360f } ?: PhoneHeading.compassDeg
+        if (heading != null && speedKmh != null) {
+            // The fix is late as well as old: by the film's turn against the GPS's, 0.6 s on 29 drives (2026-12-07).
+            val moved = speedKmh / 3.6 * ((age.coerceAtMost(2_000L) + GPS_LATE_MS) / 1000.0)
+            val rad = Math.toRadians(heading.toDouble())
+            lat += moved * Math.cos(rad) / 110_574.0
+            lon += moved * Math.sin(rad) / (111_320.0 * Math.cos(Math.toRadians(lat)))
+        }
+        return doubleArrayOf(lat, lon, heading?.toDouble() ?: Double.NaN)
+    }
+
+    /** The car's place this frame ([carried]). */
+    private var place: DoubleArray? = null
+
+    /** The map about the car this frame, as the 3D road has it. */
+    private var drawnMap: Surroundings? = null
+
+    /**
+     * Where the car is on its road and which way it heads along it, and the road's line on the Earth: for the 3D map,
+     * so it follows the road the 3D road draws rather than the GPS's place and heading. Null without a road.
+     */
+    private val onRoad: Pair<DoubleArray, List<Double>>?
+        get() {
+            val m = drawnMap?.takeIf { !it.originLat.isNaN() && it.path.size >= 4 && !it.offRoad } ?: return null
+            fun at(x: Float, z: Float) = StreetGeo.offset(m.originLat, m.originLon, m.frameDeg, z.toDouble(), x.toDouble())
+            val (lat, lon) = at(com.openauto.dash.roadwatch.Props.fromMiddle(m), 0f)
+            val line = (listOf(0f, -ROAD_BEHIND_M) + m.path).chunked(2).flatMap { (x, z) -> at(x, z).toList() }
+            return doubleArrayOf(lat, lon, m.frameDeg) to line
+        }
+
     /**
      * The map about the car, in its frame. The GPS says where once a second:
      * between two fixes the car is carried on along its heading at its speed,
      * so the buildings pass smoothly.
      */
     private fun mapAround(speedKmh: Float?, now: Long): Surroundings? {
-        // At a desk the map is not the video's road.
-        if (desk) return null
-        val at = fix ?: return null
-        val age = now - speedAt
-        if (age > FIX_FRESH_MS) return null
-        var lat = at.latitude
-        var lon = at.longitude
-        val heading = bearing
-        if (heading != null && speedKmh != null) {
-            val moved = speedKmh / 3.6 * (age.coerceAtMost(2_000L) / 1000.0)
-            val rad = Math.toRadians(heading.toDouble())
-            lat += moved * Math.cos(rad) / 110_574.0
-            lon += moved * Math.sin(rad) / (111_320.0 * Math.cos(Math.toRadians(lat)))
+        val (lat, lon) = place ?: run {
+            RoadStats.noMap = if (desk) "desk" else if (fix == null) "no GPS fix" else "GPS fix too old"
+            return null
         }
-        val map = RoadTiles.around(app, lat, lon) ?: return null
-        val on = map.around(lat, lon, heading)
+        // The way the car heads now: the GPS's last word turned on by the gyroscope since, as [carried] has it. By the
+        // GPS's alone (a second old, and 0.6 s late) the car's road was still the one it had turned out of, and the
+        // world stood still through a turn, then swung round after it.
+        val heading = bearing?.let { place?.getOrNull(2)?.takeIf { h -> !h.isNaN() }?.toFloat() ?: it }
+        val at = fix ?: return null
+        val map = RoadTiles.around(app, lat, lon) ?: run {
+            RoadStats.noMap = "no tile read" + (RoadTiles.lastError?.let { ": $it" } ?: ", loading")
+            return null
+        }
+        // The street's lamps, benches and plants, OpenStreetMap's asked for as the car goes.
+        StreetProps.need(app, lat, lon)
+        val props = StreetProps.around(lat, lon, PROPS_M).first
+        val plant = StreetProps.plantTrees(lat, lon)
+        // Indicating at a town's pace the car is about to turn: its road ahead is the one that leaves that way. (Faster,
+        // or with the hazards on, it changes lane or overtakes.)
+        val car = RoadTelemetry.fresh()
+        val turnTo = if (car == null || car.hazard || car.turnLeft == car.turnRight || (speedKmh ?: 0f) !in INDICATED_TURN_KMH) 0 else if (car.turnLeft) -1 else 1
+        val on = map.around(lat, lon, heading, props = props, plantGreens = plant, turnTo = turnTo)
         // Off the road: slow, and further from any road than the GPS can be wrong, for a moment. Back on it as soon as the car is near one.
         val far = on == null || on.away > on.halfWidth + OFF_ROAD_M + (at.takeIf { it.hasAccuracy() }?.accuracy ?: OFF_ROAD_M)
         if (far && (speedKmh ?: 0f) < OFF_ROAD_KMH) {
@@ -619,7 +932,12 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
             farSince = 0L
             if (!far) offRoad = false
         }
-        return if (offRoad) map.around(lat, lon, heading, off = true) else on
+        RoadStats.noMap = if (on == null && !offRoad) "no road matches, heading " + (heading?.let { kotlin.math.round(it).toInt() } ?: "unknown") else null
+        if (offRoad) return map.around(lat, lon, heading, off = true, props = props, plantGreens = plant)
+        // On a bend the map's line is often gentler than the road: near the car, the curve it is driving.
+        val mps = (speedKmh ?: 0f) / 3.6f
+        val rate = PhoneHeading.yawRate
+        return if (on != null && rate != null && mps > TURN_MIN_MPS) on.turning(rate / mps) else on
     }
 
     /** No car linked: the phone beeps for itself as a warning comes up. A linked car sounds its own. */
@@ -657,6 +975,8 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
         const val KEY_HFOV_TALL = "hfov_tall"
         /** A phone's main camera across its wide side, and its short one, near enough until the camera says. */
         const val DEFAULT_HFOV = 66f
+        /** The street's props this far about the car are drawn (RoadMap.around keeps those ahead and beside it). */
+        private const val PROPS_M = 160.0
         const val DEFAULT_HFOV_TALL = 51f
         /** The lane is looked for in a picture this wide: plenty for lines, and quick. */
         const val LUMA_WIDTH = 160
@@ -665,15 +985,30 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
         /** The speed a test at a desk is taken to be driven at: enough for the lane and the horizon to be learned. */
         const val TEST_KMH = 70f
         const val TEST_HFOV = 115f
+        /** The 3D map draws the car's road from this far behind it. */
+        private const val ROAD_BEHIND_M = 40f
+        /** How late the phone's GPS says where the car is: [carried] carries it on that much more. */
+        private const val GPS_LATE_MS = 600L
+        /** Slower than this, the gyroscope's turn says little of the road's curve (the car turning on the spot). */
+        private const val TURN_MIN_MPS = 4f
+        /** With an indicator on at this pace, km/h, the car is about to turn at a junction: slower it pulls out from the kerb, faster it changes lane. */
+        private val INDICATED_TURN_KMH = 8f..40f
         /** A place older than this is no place to draw a map around. */
         const val FIX_FRESH_MS = 5_000L
+        /** And standing still, this much older. */
+        const val STOOD_FIX_MS = 180_000L
         /** Off the road: this much further from its middle than the road is wide and the GPS unsure, slower than this, for this long. */
         const val OFF_ROAD_M = 8f
         const val OFF_ROAD_KMH = 20f
         const val OFF_ROAD_AFTER_MS = 2_000L
         const val MOVING_MPS = 2f
-        /** The drawing goes to the car this often: enough to look alive, light on the link. */
-        const val SKETCH_EVERY_MS = 200L
+        /** The street ahead is described only this fast: in a queue the picture is a lorry's back. */
+        private const val LOOK_KMH = 15f
+        /**
+         * The drawing goes to the car this often: every frame the phone reads (10 to 16 a second). At 5 a second the car's
+         * drawing came in steps and up to 0.2 s late; the car moves it on between them ([com.openauto.dash.roadwatch.RoadMotion]).
+         */
+        const val SKETCH_EVERY_MS = 60L
         /** A building's colour is taken while it is this far ahead: large in the picture, not yet beside the car. */
         /** A wall's photo is taken while the GPS says it is no further off than this. */
         const val PHOTO_ACCURACY_M = 10f
@@ -691,6 +1026,17 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
         const val SIGN_BURST_MS = 1_500L
         /** Frames the vehicle finder is timed on each of the graphics chip and the processor. */
         const val TRIAL_FRAMES = 40
+        /** The NPU is kept when the finder takes no longer than this there. */
+        const val NPU_KEEP_MS = 30f
+        /** YOLOX-M is kept only this quick: at 21 ms a frame (S25) the phone went from cool to severely hot in five minutes, 28 frames a second to 6 (2026-12-10). */
+        const val BIG_KEEP_MS = 10f
+        /** A zoom lens's frame older than this is not the road the main picture shows. */
+        const val ZOOM_FRESH_MS = 200L
+        /** The phone's screen shows a sign's limit for this far, as the car does. */
+        const val SIGN_HOLD_M = 2_000f
+        /** Timed again, the phone hot, once the finder takes this many times its time when chosen; no more often than this. */
+        const val RETIME_SLOWER = 1.5f
+        const val RETIME_EVERY_MS = 5 * 60_000L
         /** Turned this long: moved in its holder, not shaken over a bump. */
         const val HELD_AFTER_MS = 1_000L
         /** The road's mean brightness (0..255) under which it is night, and over which it is day again. */
@@ -701,20 +1047,52 @@ class RoadWatch(context: Context) : ImageAnalysis.Analyzer {
     }
 }
 
+/**
+ * The least time between two frames Road watch reads, ms, by the phone's thermal status [heat]: 10 a second (every
+ * third one of a camera's 30), 6 once severely hot. The road is drawn best at 10, the rate it was tuned at: over 38
+ * clips vehicles were drawn in the wrong place in 14.8 % of their frames at 10 a second, 20.8 % at 15 and 18.6 % at 6
+ * (2026-12-10); read as fast as the NPU allows (28 a second), an S25 went severely hot in five minutes and fell to 6.
+ * A little under the frames' own spacing, so a frame a few ms early is not the one let go.
+ */
+internal fun paceGapMs(heat: Int): Long = if (heat >= PowerManager.THERMAL_STATUS_SEVERE) 155L else 95L
+
 /** How Road watch last ran, for the driver's computer ([ClipServer], GET /roadwatch): its speed and where the model ran. */
 object RoadStats {
     @Volatile private var fps = 0
     @Volatile private var runMs = 0f
     @Volatile private var gpu: Boolean? = null
+    @Volatile private var npu: Boolean? = null
+    /** The finder's time on the NPU when it was tried, ms (0: not tried). */
+    @Volatile var npuMs = 0f
     @Volatile private var at = 0L
     /** Vehicles, signs, lane and the rest, the whole frame, ms. */
-    @Volatile private var took = FloatArray(4)
+    @Volatile private var took = FloatArray(5)
     /** The vehicle finder's time on the graphics chip and on the processor when Road watch started, ms. */
     @Volatile private var gpuMs = 0f
     @Volatile private var cpuMs = 0f
     /** The camera's zoom. */
     @Volatile var zoom = 1f
+    /** The frame Road watch reads, upright ("1920x1440"): what the camera gave, which may be less than asked beside the recording. */
+    @Volatile var frame = ""
+    /** Whether that frame is fine enough for the far look (RoadDetector.hasFar). */
+    @Volatile var hasFar = false
+    /** The zoom lens's share of the main picture where it runs beside it (0: not), and the far looks taken through it. */
+    @Volatile var zoomLens = 0f
+    @Volatile var zoomLooks = 0
+    /** Why the 3D road has no map this frame (no GPS fix, no tile read and why, no road matched); null with one. */
+    @Volatile var noMap: String? = null
+    /** The phone's screen dimmed ([RoadWatchActivity]): one of the things a minute's heat is read against. */
+    @Volatile var dimmed = false
     private val minutes = RoadMinutes()
+    /** The minutes kept between runs: a drive's heat is asked about after it, when the app may have been closed since. */
+    @Volatile private var log: java.io.File? = null
+
+    fun keepIn(dir: java.io.File) {
+        if (log != null) return
+        val file = java.io.File(dir, "roadwatch-minutes.csv")
+        log = file
+        runCatching { minutes.load(file.readLines().mapNotNull(RoadMinute::parse)) }
+    }
 
     fun trial(gpuMs: Float, cpuMs: Float) {
         this.gpuMs = gpuMs
@@ -722,28 +1100,46 @@ object RoadStats {
     }
 
     /** [heat]: the phone's thermal status, read once a minute. */
-    fun update(fps: Int, detector: RoadDetector?, took: FloatArray, heat: () -> Int) {
+    @Volatile var drawParts = FloatArray(5)
+
+    fun update(fps: Int, detector: RoadDetector?, took: FloatArray, phone: (RoadMinute) -> RoadMinute) {
         this.fps = fps
         runMs = detector?.runMs ?: 0f
         gpu = detector?.onGpu
+        npu = detector?.onNpu
         this.took = took.copyOf()
         at = System.currentTimeMillis()
-        minutes.add(at) { RoadMinute(at, fps, runMs, took[3], detector?.onGpu, heat()) }
+        if (minutes.add(at) { phone(RoadMinute(at, fps, runMs, took[3], detector?.onGpu, 0)) }) {
+            log?.let { file -> runCatching { file.writeText(minutes.all().joinToString("\n") { it.line() }) } }
+        }
     }
 
     fun json(): org.json.JSONObject = org.json.JSONObject()
         .put("fps", fps)
         .put("modelMs", runMs.toDouble())
         .put("gpu", gpu)
+        .put("npu", npu)
+        .put("trialNpuMs", npuMs.toDouble())
+        .put("npuWhy", RoadDetector.npuWhy)
         .put("signKmh", RoadSigns.kmh)
         .put("signEndAgoMs", if (RoadSigns.endAt == 0L) null else SystemClock.elapsedRealtime() - RoadSigns.endAt)
         .put("vehiclesMs", took[0].toDouble())
         .put("signsMs", took[1].toDouble())
         .put("laneMs", took[2].toDouble())
         .put("frameMs", took[3].toDouble())
+        // The 3D road, its map and what is sent to the car; [laneMs] is the lane, the horizon and the warnings alone.
+        .put("drawMs", took[4].toDouble())
+        // drawMs split: the map around the car, its buildings (photos, colours) and the bend, the facing model, the composer, then the recorder, the log and what is sent.
+        .put("drawParts", org.json.JSONObject().put("mapMs", drawParts[0].toDouble()).put("buildingsMs", drawParts[1].toDouble())
+            .put("facesMs", drawParts[2].toDouble()).put("composeMs", drawParts[3].toDouble()).put("sendMs", drawParts[4].toDouble()))
         .put("trialGpuMs", gpuMs.toDouble())
         .put("trialCpuMs", cpuMs.toDouble())
         .put("zoom", zoom.toDouble())
+        .put("frame", frame)
+        .put("farLook", hasFar)
+        .put("zoomLens", zoomLens.toDouble())
+        .put("zoomLooks", zoomLooks)
+        .put("noMap", noMap)
         .put("at", at)
         .put("minutes", org.json.JSONArray(minutes.all().map { m ->
             org.json.JSONObject()
@@ -753,11 +1149,33 @@ object RoadStats {
                 .put("frameMs", m.frameMs.toDouble())
                 .put("gpu", m.gpu)
                 .put("heat", m.heat)
+                .put("battC", m.battC.toDouble())
+                .put("charging", m.charging)
+                .put("recording", m.recording)
+                .put("dimmed", m.dimmed)
         }))
 }
 
 /** One minute of Road watch: does the model slow down as the phone heats up? [heat]: PowerManager's thermal status, 0 none to 6 shutdown. */
-class RoadMinute(val at: Long, val fps: Int, val modelMs: Float, val frameMs: Float, val gpu: Boolean?, val heat: Int)
+/** And what the heat is read against: the battery's temperature, whether it charges, the recorder on, the screen dimmed. */
+data class RoadMinute(
+    val at: Long, val fps: Int, val modelMs: Float, val frameMs: Float, val gpu: Boolean?, val heat: Int,
+    val battC: Float = 0f, val charging: Boolean = false, val recording: Boolean = false, val dimmed: Boolean = false
+) {
+    /** As a line of the file the minutes are kept in. */
+    fun line(): String = listOf(at, fps, modelMs, frameMs, gpu ?: "", heat, battC, charging, recording, dimmed).joinToString(",")
+
+    companion object {
+        /** A line of that file back; null for one that is not a minute (a file cut short, an older app's). */
+        fun parse(line: String): RoadMinute? = runCatching {
+            val p = line.split(',')
+            RoadMinute(
+                p[0].toLong(), p[1].toInt(), p[2].toFloat(), p[3].toFloat(), p[4].toBooleanStrictOrNull(), p[5].toInt(),
+                p[6].toFloat(), p[7].toBooleanStrict(), p[8].toBooleanStrict(), p[9].toBooleanStrict()
+            )
+        }.getOrNull()
+    }
+}
 
 /** At most one reading a minute, the latest [KEEP] (three hours). */
 class RoadMinutes {
@@ -765,11 +1183,18 @@ class RoadMinutes {
     private var lastAt = Long.MIN_VALUE
 
     @Synchronized
-    fun add(now: Long, reading: () -> RoadMinute) {
-        if (lastAt != Long.MIN_VALUE && now - lastAt < EVERY_MS) return
+    fun add(now: Long, reading: () -> RoadMinute): Boolean {
+        if (lastAt != Long.MIN_VALUE && now - lastAt < EVERY_MS) return false
         lastAt = now
         kept.addLast(reading())
         if (kept.size > KEEP) kept.removeFirst()
+        return true
+    }
+
+    /** An earlier run's minutes, before this run's. */
+    @Synchronized
+    fun load(earlier: List<RoadMinute>) {
+        kept.addAll(0, earlier.takeLast(KEEP - kept.size))
     }
 
     @Synchronized

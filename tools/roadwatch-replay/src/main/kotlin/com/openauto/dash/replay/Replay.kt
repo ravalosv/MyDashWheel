@@ -89,8 +89,29 @@ class ReplaySession(
     /** The app's Live style: none of the recorded map is drawn. */
     var live = false
     private val composer = RoadComposer()
+    /** How each vehicle of each frame was judged ([RoadComposer.trace]). */
+    var trace: ((String) -> Unit)?
+        get() = composer.trace
+        set(value) { composer.trace = value }
+    /** Off: the other way's traffic left out of the picture, as the phone's choice ([RoadComposer.oncomingShown]). */
+    var oncomingShown: Boolean
+        get() = composer.oncomingShown
+        set(value) { composer.oncomingShown = value }
+    /** What [RoadComposer.compose] took over all frames, ns: a frame's own work on the phone, the detector apart. */
+    var composeNs = 0L
+        private set
     private var travelledM = 0f
+    /** Off: each vehicle's pace by its box alone, as before its picture was matched. */
+    var growth = true
+    /** The facing network's word on each vehicle (facing_look.py): by the frame's time, by the vehicle's id. */
+    var faces: Map<Long, Map<Int, FloatArray>>? = null
+    private var grey: com.openauto.dash.roadwatch.Grey? = null
+    private var greyW = 0
+    private var greyH = 0
     private var frameAt = 0L
+
+    /** What the lane model saw in this frame, for placing the vehicles only (--place-lanes): the lane and the warnings stay the brightness finder's. */
+    var placeBy: ModelFrame? = null
 
     /** What the lane model saw last: like the phone, it looks at every other frame, and the frames between keep this. */
     var seen: SeenRoad? = null
@@ -106,14 +127,19 @@ class ReplaySession(
     ): FrameResult {
         leads.aspect = height.toFloat() / width
         val luma = Luma.fromRgba(rgba, width, height, rowStride, 0, lumaWidth)
-        return frame(index, timeMs, luma, detections, telemetry, lanes?.let { SeenRoad.fromModel(it.chances, it.w, it.h, it.top, it.height, luma.w, luma.h) }, beside, map) { fx, fy ->
+        grey = com.openauto.dash.roadwatch.Grey { x, y -> rgba.get((y * rowStride) + x * 4 + 1).toInt() and 255 }
+        greyW = width
+        greyH = height
+        return frame(index, timeMs, luma, detections, telemetry, lanes?.let { SeenRoad.fromModel(it.chances, it.w, it.h, it.top, it.height, luma.w, luma.h) }, beside, recorded = map) { fx, fy ->
             val i = (fy * height).toInt().coerceIn(0, height - 1) * rowStride + (fx * width).toInt().coerceIn(0, width - 1) * 4
             ((rgba.get(i).toInt() and 255) shl 16) or ((rgba.get(i + 1).toInt() and 255) shl 8) or (rgba.get(i + 2).toInt() and 255)
         }
     }
 
     /** [beside]: what the detector saw that is no vehicle; [map]: the map about the car, as the phone had it. */
-    fun frame(index: Int, timeMs: Long, luma: Luma, found: List<Detection>, telemetry: Telemetry, fresh: SeenRoad? = null, beside: List<Seen> = emptyList(), map: Surroundings? = null, rgb: ((Float, Float) -> Int)? = null): FrameResult {
+    fun frame(index: Int, timeMs: Long, luma: Luma, found: List<Detection>, telemetry: Telemetry, fresh: SeenRoad? = null, beside: List<Seen> = emptyList(), recorded: Surroundings? = null, rgb: ((Float, Float) -> Int)? = null): FrameResult {
+        // Recorded before the map told roundabouts: found again in its roads (the car's own among them).
+        val map = recorded?.let { m -> if (m.rings.isNotEmpty()) m else m.copy(rings = com.openauto.dash.roadwatch.RoadRings.find((m.roads.map { it.line } + listOf(m.path)).map { it.toFloatArray() to 3f })) }
         if (fresh != null) seen = fresh
         // As the phone: the vehicles followed over the frames (detect.py takes the two looks in turns, as the phone).
         val detections = tracks.update(found, timeMs)
@@ -138,7 +164,10 @@ class ReplaySession(
         frameAt = timeMs
         val placed = DrawnRoad.place(detections, lead, band, lanes.carX, hfovDeg, leads.aspect, across)
         val around = composer.steadied(map.takeUnless { live }, lane, band, leads.aspect, lanes.carX, Math.tan(Math.toRadians(hfovDeg / 2.0)).toFloat(), speed, timeMs)
-        val picture = composer.compose(detections, placed, beside, band, lane, lanes.carX, hfovDeg, leads.aspect, across, mps, mps, map, around, map?.offRoad == true, warning, travelledM, timeMs, sighting.leftSupport, sighting.rightSupport, rgb)
+        val curves = placeBy?.let { SeenLanes.curves(SeenRoad.fromModel(it.chances, it.w, it.h, it.top, it.height, it.w, (it.w * leads.aspect).toInt()), band, lanes.carX, hfovDeg, boxes) }
+        val before = System.nanoTime()
+        val picture = composer.compose(detections, placed, beside, band, lane, lanes.carX, hfovDeg, leads.aspect, across, mps, mps, map, around, map?.offRoad == true, warning, travelledM, timeMs, sighting.leftSupport, sighting.rightSupport, rgb, grey.takeIf { growth }, greyW, greyH, faces?.get(timeMs)?.let { f -> { id: Int -> f[id] } }, curves)
+        composeNs += System.nanoTime() - before
         val result = FrameResult(index, timeMs, lane, lead, warning, speed, place, band.horizonY, lanes.carX, picture, detections)
         _results += result
         return result

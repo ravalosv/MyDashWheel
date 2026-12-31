@@ -119,7 +119,7 @@ android {
     androidResources {
         // The languages the app is translated into (see tools/check_translations.py);
         // drops the dozens of others the libraries bring, keeping the APK small.
-        localeFilters += listOf("en", "fr", "de", "es", "it", "pt", "nl", "pl", "ru", "hu", "lt", "tr")
+        localeFilters += listOf("en", "fr", "de", "es", "it", "pt", "nl", "pl", "ru", "hu", "lt", "tr", "fa")
     }
 
     // The language can be switched inside the app, so every build carries them all.
@@ -211,6 +211,8 @@ dependencies {
         exclude(group = "org.maplibre.gl", module = "android-sdk-geojson")
         exclude(group = "org.maplibre.gl", module = "android-sdk-turf")
     }
+    // Mapbox's Maps SDK: the map of a driver who gave a Mapbox token (MapboxPanel.kt); MapLibre draws it without one.
+    implementation("com.mapbox.maps:android:11.37.0")
     // MapLibre Navigation — free turn-by-turn (routing via a free Valhalla server).
     implementation("org.maplibre.navigation:navigation-core:5.0.0-pre8")
     implementation("org.maplibre.navigation:navigation-ui-android:5.0.0-pre8")

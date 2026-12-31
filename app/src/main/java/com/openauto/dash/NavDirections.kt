@@ -140,6 +140,20 @@ object NavDirections {
         return runCatching { intent.send() }.isSuccess
     }
 
+    /**
+     * Ends whatever guides: the dashboard's own guidance, Google Maps' by its notification's Exit, and Waze by
+     * closing it and opening it afresh, as it offers no way to end its trip. False when nothing could be stopped.
+     */
+    internal fun endNavigation(context: Context): Boolean {
+        val waze = wazeGuides() && WazeWake.endTrip(context)
+        val own = InAppNav.endNow()
+        val maps = exitNavigation()
+        if (waze) wazeTrip = false
+        // The route drawn to its destination goes with it.
+        NavHandoff.ended()
+        return own || maps || waze
+    }
+
     /** The real route, kept up to date while the demo shows its own, and put back when it ends. */
     @Volatile
     private var real = NavState()
@@ -192,10 +206,24 @@ object NavDirections {
     private var fromScreen = false
 
     /**
+     * Whether Waze was last known on a trip: its notification never says (it only says Waze runs), so a
+     * destination given to it ([wazeSent]) or a turn on its screen starts one, and its screen without a turn ends it.
+     */
+    @Volatile
+    private var wazeTrip = false
+
+    /** Waze was given a destination, from here or by the driver on its own screen. */
+    internal fun wazeSent() { wazeTrip = true }
+
+    /** Whether Waze guides, as far as can be told; not while the dashboard's own guidance runs: one guide at a time. */
+    internal fun wazeGuides(): Boolean = wazeTrip && InAppNav.guidance.value == null
+
+    /**
      * Waze's turn read off its screen ([WazeScreen]); null once it no longer
      * guides. A navigation app whose notification carries its turns wins.
      */
     internal fun publishScreen(state: NavState?) {
+        wazeTrip = state != null
         if (currentKey != null) return
         if (state != null) {
             fromScreen = true

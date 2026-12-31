@@ -1,5 +1,6 @@
 package com.openauto.dash
 
+import java.util.Locale
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import com.openauto.dash.vehicle.Vehicle
@@ -418,7 +419,7 @@ internal fun MotorsportTopBar(m: TopBarModel) {
                     color = DashColors.Secondary,
                     onClick = m.onApps,
                     description = stringResource(R.string.dash_all_apps),
-                    label = if (labels) stringResource(R.string.dash_apps).uppercase() else null
+                    label = if (labels) stringResource(R.string.dash_apps).uppercase(Locale.getDefault()) else null
                 ) {
                     Icon(Icons.Filled.Apps, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                 }
@@ -427,7 +428,7 @@ internal fun MotorsportTopBar(m: TopBarModel) {
                         color = MsSilver,
                         onClick = open,
                         description = stringResource(R.string.dash_screen_layout, m.layout.title),
-                        label = if (labels) stringResource(R.string.dash_layout_button).uppercase() else null
+                        label = if (labels) stringResource(R.string.dash_layout_button).uppercase(Locale.getDefault()) else null
                     ) {
                         LayoutIcon(m.layout, null, MsDomeInk, Modifier.size(18.dp))
                     }
@@ -479,7 +480,7 @@ private fun BarClock(clock: String) {
     Row(verticalAlignment = Alignment.Bottom) {
         MsText(digits, msHero(30.sp, DashColors.TextPrimary), Modifier.alignByBaseline(), clip = true)
         if (amPm != null) {
-            Spacer(Modifier.width(3.dp))
+            Spacer(Modifier.width(4.dp))
             MsText(amPm, msCaps(14.sp, DashColors.TextSecondary), Modifier.alignByBaseline())
         }
     }
@@ -754,7 +755,7 @@ private fun ObdLamp(state: ObdConnectionState, onConnect: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             MsText(stringResource(R.string.dash_obd_short), msCaps(15.sp, if (off) DashColors.TextSecondary else DashColors.TextPrimary, FontWeight.ExtraBold))
             if (state == ObdConnectionState.ERROR) {
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(4.dp))
                 MsText("!", msCaps(15.sp, color, FontWeight.Black))
             }
         }

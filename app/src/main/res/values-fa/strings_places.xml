@@ -1,0 +1,25 @@
+<resources>
+    <string name="places_custom_title">مکان‌های دلخواه</string>
+    <string name="places_custom_empty">هنوز مکانی ندارید. مکان‌هایی را که به آن‌ها می‌روید اضافه کنید.</string>
+    <string name="places_name">نام</string>
+    <string name="places_custom_rename">تغییر نام</string>
+    <string name="places_custom_location_set">موقعیت مکانی تنظیم شد</string>
+    <string name="places_custom_location_missing">هنوز موقعیتی تنظیم نشده است: نشانی‌ای پیدا کنید یا از موقعیت خودرو استفاده کنید</string>
+    <string name="places_custom_widget_title">روی کاشی نقشه</string>
+    <string name="places_custom_widget_hint">حداکثر %1$d مکان را انتخاب کنید</string>
+    <string name="places_custom_widget_empty">ابتدا خانه، محل کار یا مکانی دلخواه اضافه کنید</string>
+    <string name="places_custom_add">افزودن مکان دلخواه</string>
+    <string name="places_custom_edit">ویرایش مکان</string>
+    <string name="places_custom_delete">حذف</string>
+    <string name="places_custom_category">دسته‌بندی</string>
+    <string name="places_custom_category_generic">عمومی</string>
+    <string name="places_custom_category_gym">باشگاه</string>
+    <string name="places_custom_category_school">مدرسه</string>
+    <string name="places_custom_category_hospital">بیمارستان</string>
+    <string name="places_custom_category_restaurant">رستوران</string>
+    <string name="places_custom_category_store">فروشگاه</string>
+    <string name="places_custom_max_reached">به حداکثر ۴ مکان دلخواه رسیده‌اید</string>
+    <string name="places_custom_confirm_delete">این مکان حذف شود؟</string>
+    <string name="places_custom_save">ذخیره</string>
+    <string name="places_custom_cancel">لغو</string>
+</resources>

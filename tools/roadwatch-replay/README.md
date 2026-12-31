@@ -33,6 +33,10 @@ The replay also makes the 3D road the phone would draw (`RoadComposer` in `link`
 
 `--sheets dir --every n` writes every nth frame with the vehicles' boxes (teal the vehicle ahead, red one that comes, yellow any other drawn, grey not drawn, with its number and distance) beside the road drawn from it, four to a sheet. `--from frame` with `--max frame` looks at a moment closely. `--rec road.jsonl` is what the recorder kept beside the clip (`GET /clips/<name>/road.jsonl`): the replay starts with the phone's horizon, view and place of the car, and draws the map the phone had (a PC does not fetch map tiles: that would tell a server where the drive was). `--show rec` puts what the phone itself drew then in the sheets instead. `--things file.csv` lists every thing of every frame: where it stood, whether it led or came. Without `--rec`, give `--horizon`: in town the replay learns it from the cars within seconds, but starts where it is told.
 
+`--oncoming no` leaves the other way's traffic out of the 3D road, as the phone's choice does; the last line of the replay's log is what `RoadComposer.compose` took a frame.
+
+`--place-lanes <clip>/road.lanes` gives the lane model's lines to the placing of vehicles only (`LaneCurves`: a car standing beyond the lane's right line is parked, one left of its left line is not in the car's lane); the lane and the warnings are still read by brightness, as on a phone.
+
 Leave out `--lanes` to see what a phone without the lane model does (lines found by brightness); the video then shows no green road and red lines.
 
 `--hfov` is the camera's own view; a clip filmed zoomed in (`zoom` in its notes, 1.3 since 2026-10-26) narrows it by itself. `--horizon` is where the horizon starts in the picture (the dotted line on the phone); the replay then learns it from where the lane's lines meet, as the phone does, and the summary says where it ended (`--learn-horizon no` keeps it put). It matters: start near it, from a frame. `--hfov` is the camera's view across the picture (66° sideways on most phones, about 51° upright); `--car-x` where the car's middle is across it.
@@ -66,7 +70,7 @@ python -I eval/score.py eval-dir --models lite2
 
 ## The sign classifier
 
-`signs_model.py` trains the companion's `sign_faces.tflite` (what a round red sign's face shows: a limit, the end of one, another sign, no sign) on GTSRB and tests it on the faces the phone kept (`GET /signs`); its docstring says what it needs. Run it again after changing the classes or the drawn signs, and copy the model into `companion/src/main/assets/`.
+`signs_model.py` trains the companion's `sign_faces.tflite` (what a round red sign's face shows: a limit, the end of one, a ban on overtaking or entering, another sign, no sign) on GTSRB and tests it on the faces the phone kept (`GET /signs`); its docstring says what it needs. Run it again after changing the classes or the drawn signs, and copy the model into `companion/src/main/assets/`.
 
 ## Label frames to measure errors
 

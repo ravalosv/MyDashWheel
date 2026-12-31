@@ -153,7 +153,7 @@ private fun template(text: String): String = text.map { if (it.isDigit()) '8' el
 /** A ruled row: the name on the left, the value in the typewriter face on the right ("Speed ... 48 km/h"). */
 @Composable
 private fun PaperRow(label: String, value: String, size: Float, warn: Boolean = false, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().padding(vertical = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         PaperLine(label, paperText(size, DashColors.TextPrimary), Modifier.weight(1f).padding(end = 10.dp))
         PaperLine(value, paperText(size, if (warn) DashColors.Warning else DashColors.TextPrimary, FontWeight.Bold, mono = true))
     }
@@ -516,7 +516,10 @@ private fun PaperSpeed(env: SkinTileEnv) {
                 )
                 PaperLine(if (speed != null) units.speedUnit else stringResource(R.string.info_speed_no_signal), paperText(unitSize, DashColors.TextSecondary))
             }
-            limit?.let { LimitBox(units.speed(it), over, box) }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                limit?.let { LimitBox(units.speed(it), over, box) }
+                RoadSignBadges(box * 0.3f, Modifier.padding(top = 4.dp))
+            }
         }
     }
 }

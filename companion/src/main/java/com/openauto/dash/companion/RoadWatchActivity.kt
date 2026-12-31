@@ -19,6 +19,7 @@ import android.os.BatteryManager
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.display.DisplayManager
 import android.os.Bundle
+import android.os.PowerManager
 import android.util.Log
 import android.util.Size
 import android.view.WindowManager
@@ -30,8 +31,15 @@ import androidx.annotation.OptIn
 import androidx.camera.camera2.interop.Camera2CameraInfo
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop
 import androidx.camera.core.Camera
+import android.graphics.ImageFormat
+import android.media.ImageReader
+import android.os.Handler
+import android.os.HandlerThread
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ConcurrentCamera.SingleCameraConfig
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import com.openauto.dash.roadwatch.Upright
 import androidx.camera.core.Preview
 import androidx.camera.core.UseCaseGroup
 import androidx.camera.core.resolutionselector.AspectRatioStrategy
@@ -64,9 +72,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.BrightnessLow
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Park
 import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -124,6 +136,7 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.Straighten
+import androidx.compose.material.icons.filled.SwapVert
 import com.openauto.dash.roadwatch.Mount
 import kotlin.math.tan
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -139,6 +152,8 @@ import androidx.compose.material3.TextButton
 class RoadWatchActivity : ComponentActivity() {
     private lateinit var watch: RoadWatch
     private lateinit var frames: ExecutorService
+    /** The zoom lens's frames, where the phone has one: copied there, read on [frames] with the main one's. */
+    private lateinit var zoomFrames: Handler
     private var analysis: ImageAnalysis? = null
     /** The road recorder, once the camera is bound with it (the driver turned recording on). */
     private val recorder = MutableStateFlow<RoadRecorder?>(null)
@@ -173,6 +188,7 @@ class RoadWatchActivity : ComponentActivity() {
         }
         watch = RoadWatch(this)
         frames = Executors.newSingleThreadExecutor()
+        zoomFrames = Handler(HandlerThread("zoom lens").apply { start() }.looper)
         val video = intent.data
         val test = video != null || intent.getBooleanExtra(EXTRA_TEST, false)
         if (test) {
@@ -189,6 +205,7 @@ class RoadWatchActivity : ComponentActivity() {
                     recorder,
                     up,
                     videoFrame.takeIf { video != null },
+                    picture,
                     test,
                     onCamera = { view -> bind(view) },
                     onDim = { dim -> dim(dim) },
@@ -197,6 +214,37 @@ class RoadWatchActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    /** The zoom lens runs beside the main one: no preview of the camera's own then, and [picture] in its place. */
+    @Volatile private var zoomed = false
+    /** The share of the main lens's frames the zoom lens's show ([com.openauto.dash.roadwatch.ZoomLens]); 0 until known. */
+    @Volatile private var zoomShare = 0f
+    private val picture = MutableStateFlow<Bitmap?>(null)
+    private val pictures = arrayOfNulls<Bitmap>(2)
+    private var pixels = IntArray(0)
+
+    /** The frame [image] upright at half its size into [picture], two bitmaps in turn so the one on screen is never written. */
+    private fun show(image: ImageProxy) {
+        val plane = image.planes[0]
+        val rotation = image.imageInfo.rotationDegrees
+        val w = Upright.width(image.width, image.height, rotation) / 2
+        val h = Upright.height(image.width, image.height, rotation) / 2
+        if (pixels.size != w * h) pixels = IntArray(w * h)
+        val little = plane.buffer.order() == java.nio.ByteOrder.LITTLE_ENDIAN
+        for (y in 0 until h) {
+            val base = Upright.index(0, y * 2, image.width, image.height, plane.rowStride, rotation)
+            val step = (Upright.index(1, y * 2, image.width, image.height, plane.rowStride, rotation) - base) * 2
+            for (x in 0 until w) {
+                val p = plane.buffer.getInt(base + x * step)
+                // The frame's bytes are R, G, B, A; a bitmap's numbers A, R, G, B.
+                pixels[y * w + x] = if (little) (p and 0xff00ff00.toInt()) or ((p and 0xff) shl 16) or ((p shr 16) and 0xff) else (p ushr 8) or (p shl 24)
+            }
+        }
+        val next = if (picture.value === pictures[0]) 1 else 0
+        val bitmap = pictures[next]?.takeIf { it.width == w && it.height == h } ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { pictures[next] = it }
+        bitmap.setPixels(pixels, 0, w, 0, 0, w, h)
+        picture.value = bitmap
     }
 
     /** The frame of the video under test now on the screen. */
@@ -267,6 +315,7 @@ class RoadWatchActivity : ComponentActivity() {
         recorder.value?.close()
         frames.execute { watch.close() }
         frames.shutdown()
+        zoomFrames.looper.quitSafely()
         super.onDestroy()
     }
 
@@ -281,37 +330,65 @@ class RoadWatchActivity : ComponentActivity() {
         }
     }
 
+    @OptIn(ExperimentalCamera2Interop::class)
     private fun bind(view: PreviewView) {
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             val provider = runCatching { future.get() }.getOrNull() ?: return@addListener
             val fourByThree = ResolutionSelector.Builder()
                 .setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY)
-                // 1280 across: a speed-limit sign is readable about twice as far off as at 640.
-                .setResolutionStrategy(ResolutionStrategy(Size(1280, 960), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                // 1920 across. The detector needs a vehicle some 30 pixels wide in its own picture: over 26 recorded drives it
+                // found 5 % of the vehicles 45 to 60 m off at half the detail. At 1280 its horizon look had every pixel
+                // there was; here its far look ([RoadDetector.detect]) has half as many again, and each vehicle's own
+                // picture, for the way it faces and how it grows, is that much finer.
+                .setResolutionStrategy(ResolutionStrategy(Size(1920, 1440), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
                 .build()
-            val preview = Preview.Builder()
+            fun preview() = Preview.Builder()
                 .setResolutionSelector(
                     ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build()
                 )
                 .build()
                 .also { it.setSurfaceProvider(view.surfaceProvider) }
-            val reader = ImageAnalysis.Builder()
+            fun reader() = ImageAnalysis.Builder()
                 .setResolutionSelector(fourByThree)
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
-                .also { it.setAnalyzer(frames, watch) }
-            reader.targetRotation = ContextCompat.getDisplayOrDefault(this@RoadWatchActivity).rotation
-            analysis = reader
+                .also {
+                    it.setAnalyzer(frames) { image ->
+                        // Beside the zoom lens the screen's picture is made of the frames, while it is looked at.
+                        if (zoomed && picture.subscriptionCount.value > 0) show(image)
+                        watch.analyze(image)
+                    }
+                    it.targetRotation = ContextCompat.getDisplayOrDefault(this@RoadWatchActivity).rotation
+                    analysis = it
+                }
             provider.unbindAll()
             val back = CameraSelector.DEFAULT_BACK_CAMERA
+            // The zoom lens's frames beside the main one's, for the far look, where the phone has one and gives both at once.
+            val zoomLens = zoomLens(provider)
+            val far = zoomLens?.let {
+                // As a preview, and the only one: CameraX names a lens for a preview's stream alone, not for a frame reader's
+                // (1.4 to 1.6), and allows no third stream of any use beside the two (so the screen's picture is made of the frames: [show]).
+                Preview.Builder().setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY).build()).build().also {
+                    it.setSurfaceProvider { request ->
+                        val images = ImageReader.newInstance(request.resolution.width, request.resolution.height, ImageFormat.YUV_420_888, 2)
+                        images.setOnImageAvailableListener({ r -> r.acquireLatestImage()?.let { image -> watch.zoomFrame(image, zoomShare) } }, zoomFrames)
+                        request.provideSurface(images.surface, ContextCompat.getMainExecutor(this@RoadWatchActivity)) { images.close() }
+                    }
+                }
+            }
+            zoomShare = 0f
+            zoomed = false
+            picture.value = null
+            RoadStats.zoomLooks = 0
             // The recorder's video beside the frames, when the driver turned recording on; some phones can't
             // run the three together, and then the road is watched without being recorded.
             val rec = if (RoadClips.enabled.value) RoadRecorder(this).also { recorder.value = it; watch.recorder = it } else null
             var camera: Camera? = rec?.let { r ->
+                // shortcut: no zoom lens while recording (a fourth stream, and the video's lens to name too); try them together once the three are proven.
                 runCatching {
-                    val group = UseCaseGroup.Builder().addUseCase(preview).addUseCase(reader).addUseCase(r.videoCapture).addEffect(r.overlay).build()
+                    val group = UseCaseGroup.Builder().addUseCase(preview()).addUseCase(reader()).addUseCase(r.videoCapture).addEffect(r.overlay).build()
                     provider.bindToLifecycle(this@RoadWatchActivity, back, group)
                 }.onFailure {
                     Log.w("RoadWatch", "no recording beside Road watch on this phone", it)
@@ -322,13 +399,48 @@ class RoadWatchActivity : ComponentActivity() {
             if (camera != null) {
                 rec?.start()
             } else {
-                camera = runCatching { provider.bindToLifecycle(this@RoadWatchActivity, back, preview, reader) }.getOrNull() ?: return@addListener
+                camera = far?.takeIf { rec == null }?.let { f ->
+                    runCatching {
+                        // One camera, each lens named for its own streams (CameraX's binding for two lenses of a camera).
+                        fun lens(id: String) = CameraSelector.Builder().requireLensFacing(CameraSelector.LENS_FACING_BACK).setPhysicalCameraId(id).build()
+                        val main = UseCaseGroup.Builder().addUseCase(reader()).build()
+                        provider.bindToLifecycle(listOf(
+                            SingleCameraConfig(lens(zoomLens.first), main, this@RoadWatchActivity),
+                            SingleCameraConfig(lens(zoomLens.second), UseCaseGroup.Builder().addUseCase(f).build(), this@RoadWatchActivity)
+                        )).cameras.first().also { zoomed = true }
+                    }
+                        .onFailure { Log.w("RoadWatch", "no zoom lens beside the camera's frames", it); provider.unbindAll() }.getOrNull()
+                } ?: runCatching { provider.bindToLifecycle(this@RoadWatchActivity, back, preview(), reader()) }.getOrNull() ?: return@addListener
             }
             val bound = camera ?: return@addListener
-            fieldOfView(bound, zoom(bound))?.let { (wide, tall) -> watch.fieldOfView(wide, tall) }
+            val zoom = zoom(bound)
+            // The camera's zoom narrows the main lens's frames alone: the zoom lens's stay whole (their pictures matched, S25, 2026-12-10).
+            if (zoomed) zoomShare = zoomLens!!.third * zoom
+            RoadStats.zoomLens = zoomShare
+            fieldOfView(bound, zoom)?.let { (wide, tall) -> watch.fieldOfView(wide, tall) }
             lifecycleScope.launch { watch.view.map { it.dark }.distinctUntilChanged().collect { dark -> exposure(bound, dark) } }
         }, ContextCompat.getMainExecutor(this))
     }
+
+    /**
+     * The back camera's zoom lens, where it is one of several behind it: the main lens's id, its own, and the share of the main lens's
+     * picture it shows ([com.openauto.dash.roadwatch.ZoomLens]); null without one that shows under two thirds of it.
+     * (The S25's camera puts both lenses on one centre: its own report, 2026-12-10.)
+     */
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun zoomLens(provider: ProcessCameraProvider): Triple<String, String, Float>? = runCatching {
+        val info = CameraSelector.DEFAULT_BACK_CAMERA.filter(provider.availableCameraInfos).firstOrNull() ?: return null
+        val manager = getSystemService(android.hardware.camera2.CameraManager::class.java)
+        fun tan(c: CameraCharacteristics): Float? {
+            val focal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull() ?: return null
+            return (c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE) ?: return null).width / focal
+        }
+        val whole = manager.getCameraCharacteristics(Camera2CameraInfo.from(info).cameraId)
+        val main = tan(whole) ?: return null
+        val lenses = whole.physicalCameraIds.mapNotNull { id -> tan(manager.getCameraCharacteristics(id))?.let { id to it / main } }
+        val own = lenses.minByOrNull { kotlin.math.abs(it.second - 1f) }?.takeIf { kotlin.math.abs(it.second - 1f) < 0.05f } ?: return null
+        lenses.minByOrNull { it.second }?.takeIf { it.second < 0.67f }?.let { Triple(own.first, it.first, it.second) }
+    }.getOrNull()
 
     /**
      * At night the camera exposes [NIGHT_EV] less than it would: the auto
@@ -399,6 +511,8 @@ private fun RoadWatchScreen(
     up: StateFlow<FloatArray?>,
     /** The frames of a video under test, shown in place of the camera's picture; null with the camera. */
     video: StateFlow<Bitmap?>?,
+    /** The camera's picture made of its frames, where the camera gives no preview of its own (beside a zoom lens); null otherwise. */
+    picture: StateFlow<Bitmap?>,
     /** A test at a desk: no placing the phone, which is in a hand. */
     test: Boolean,
     onCamera: (PreviewView) -> Unit,
@@ -414,8 +528,9 @@ private fun RoadWatchScreen(
     LaunchedEffect(Unit) { if (!granted) ask.launch(Manifest.permission.CAMERA) }
 
     // The car shows the warnings: once linked, the phone's screen dims by itself, and a tap brings it back;
-    // not while Road watch is experimental, when the driver wants to see what it sees.
+    // while Road watch is experimental, when the driver wants to see what it sees, only once the phone is warm.
     var dimmed by remember { mutableStateOf(false) }
+    var warm by remember { mutableStateOf(false) }
     val link by LinkServer.state.collectAsState()
     val linked = link is LinkState.Connected
     // Experimental, and only once the car says its Experimental features are on: the road drawn instead of filmed.
@@ -427,9 +542,9 @@ private fun RoadWatchScreen(
     LaunchedEffect(choice, experimental) { watch.hud = experimental && choice == RoadViewKind.HUD }
     // A test at a desk opens on the 3D road, which is what is being tried; the driver's own choice stays as it was kept.
     LaunchedEffect(Unit) { RoadViewChoice.load(context); if (test) RoadViewChoice.show(RoadViewKind.SCENE) }
-    val setDimmed: (Boolean) -> Unit = { on -> dimmed = on; onDim(on) }
-    LaunchedEffect(linked, dimmed) {
-        if (linked && !dimmed && !ROAD_WATCH_EXPERIMENTAL) {
+    val setDimmed: (Boolean) -> Unit = { on -> dimmed = on; RoadStats.dimmed = on; onDim(on) }
+    LaunchedEffect(linked, dimmed, warm) {
+        if (linked && !dimmed && (!ROAD_WATCH_EXPERIMENTAL || warm)) {
             delay(AUTO_DIM_MS)
             setDimmed(true)
         }
@@ -440,6 +555,7 @@ private fun RoadWatchScreen(
         while (true) {
             val b = batteryNow(context)
             battery = b
+            warm = (context.getSystemService(PowerManager::class.java)?.currentThermalStatus ?: 0) >= PowerManager.THERMAL_STATUS_MODERATE
             recorder.value?.lowPower(b != null && !b.second && b.first < RECORDER_MIN_PERCENT)
             delay(30_000L)
         }
@@ -468,12 +584,24 @@ private fun RoadWatchScreen(
 
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         if (granted) {
-            if (video == null) CameraBinder(onCamera) else {
-                val frame by video.collectAsState()
-                frame?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+            if (video == null) CameraBinder(onCamera)
+            if (dimmed && linked && !placing) {
+                // Dimmed with the car showing the road: nothing is drawn here, the screen's part of the phone's heat. A tap brings it back.
+                Box(Modifier.fillMaxSize().background(Color.Black).pointerInput(Unit) { detectTapGestures { setDimmed(false) } })
+            } else {
+                if (video == null) {
+                    // Only while the camera's picture is looked at: the drawn views cover it.
+                    if (!experimental || placing || choice == RoadViewKind.CAMERA) {
+                        val frame by picture.collectAsState()
+                        frame?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                    }
+                } else {
+                    val frame by video.collectAsState()
+                    frame?.let { Image(it.asImageBitmap(), contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
+                }
+                // Placing the phone needs the camera's picture.
+                RoadDrawing(watch, shown = if (experimental && !placing) choice else RoadViewKind.CAMERA, onTap = { if (dimmed) setDimmed(false) })
             }
-            // Placing the phone needs the camera's picture.
-            RoadDrawing(watch, shown = if (experimental && !placing) choice else RoadViewKind.CAMERA, onTap = { if (dimmed) setDimmed(false) })
             if (placing) {
                 PlacementGuide(
                     watch, up, moved,
@@ -683,12 +811,16 @@ private fun RoadDrawing(watch: RoadWatch, shown: RoadViewKind, onTap: () -> Unit
         val frame = frameRect(w, h, view.frameW, view.frameH)
         fun at(x: Float, y: Float) = Offset(frame.left + x * frame.width, frame.top + y * frame.height)
         val warn = view.warning
-        if (shown == RoadViewKind.SCENE || shown == RoadViewKind.SEAT) DrawnScene(view, Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } }, seat = shown == RoadViewKind.SEAT)
+        val standing = watch.test || (view.speedKmh ?: 0f) < STILL_KMH
+        if (shown == RoadViewKind.SCENE || shown == RoadViewKind.SEAT || shown == RoadViewKind.MAP)
+            DrawnScene(view, Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } }, seat = shown == RoadViewKind.SEAT, map = shown == RoadViewKind.MAP)
         else if (drawn) RoadDrawn(view, Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { onTap() } })
         else Canvas(
             Modifier.fillMaxSize()
                 .pointerInput(Unit) { detectTapGestures { onTap() } }
-                .pointerInput(frame) {
+                .pointerInput(frame, standing) {
+                    // Only while the car stands (or in a test): a stray touch on the move shifted every distance.
+                    if (!standing) return@pointerInput
                     detectVerticalDragGestures(
                         onDragStart = { dragged = watch.band.horizonY },
                         onDragEnd = { dragged?.let(watch::setHorizon); dragged = null },
@@ -903,32 +1035,69 @@ private fun RoadControls(
             val r = rec
             val recState = r?.state?.collectAsState()?.value
             when (val m = model) {
-                RoadModel.State.Ready -> Unit
-                is RoadModel.State.Getting -> Text(
+                ModelDownload.State.Ready -> Unit
+                is ModelDownload.State.Getting -> Text(
                     stringResource(R.string.road_model_getting, (m.done * 100).roundToInt()), color = Color.White,
                     style = MaterialTheme.typography.bodySmall
                 )
                 else -> FilledTonalButton(onClick = { scope.launch { if (RoadModel.get(context)) onModel() } }) {
                     Icon(Icons.Filled.DirectionsCar, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(if (m == RoadModel.State.Failed) R.string.road_model_retry else R.string.road_model_get))
+                    Text(stringResource(if (m == ModelDownload.State.Failed) R.string.road_model_retry else R.string.road_model_get))
                 }
             }
             if (r != null && recState == RoadRecorder.State.RECORDING) {
                 FilledTonalIconButton(onClick = { r.keep("button") }) { Icon(Icons.Filled.Videocam, contentDescription = stringResource(R.string.rec_keep)) }
             }
             // On the 3D road: the driver's own car, shown or left out.
-            if (shown == RoadViewKind.SCENE) {
+            if (shown == RoadViewKind.SCENE || shown == RoadViewKind.MAP) {
                 val car by RoadViewChoice.car.collectAsState()
                 FilledTonalIconButton(onClick = { RoadViewChoice.setCar(context, !car) }) {
                     Icon(Icons.Filled.DirectionsCar, contentDescription = stringResource(R.string.road_own_car), modifier = Modifier.alpha(if (car) 1f else 0.35f))
                 }
             }
+            // On every view: the 3D road sent to the car leaves the other way's traffic out too.
+            val oncoming by RoadViewChoice.oncoming.collectAsState()
+            FilledTonalIconButton(onClick = { RoadViewChoice.setOncoming(context, !oncoming) }) {
+                Icon(Icons.Filled.SwapVert, contentDescription = stringResource(R.string.road_oncoming), modifier = Modifier.alpha(if (oncoming) 1f else 0.35f))
+            }
+            if (shown == RoadViewKind.SCENE || shown == RoadViewKind.SEAT || shown == RoadViewKind.MAP) PropsMenu()
             FilledTonalIconButton(onClick = onPlace) { Icon(Icons.Filled.Straighten, contentDescription = stringResource(R.string.road_place_button)) }
             FilledTonalIconButton(onClick = { setDimmed(!dimmed) }) {
                 Icon(if (dimmed) Icons.Filled.BrightnessHigh else Icons.Filled.BrightnessLow, contentDescription = stringResource(if (dimmed) R.string.road_bright else R.string.road_dim))
             }
             FilledIconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.road_stop)) }
+        }
+    }
+}
+
+/** What the 3D views show beside the road ([PropGroup]): each kind ticked or not, and whether the laser survey is asked. */
+@Composable
+private fun PropsMenu() {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { PropChoice.load(context) }
+    val shown by PropChoice.shown.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilledTonalIconButton(onClick = { open = true }) { Icon(Icons.Filled.Park, contentDescription = stringResource(R.string.road_props)) }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            PropGroup.entries.forEach { g ->
+                val on = g in shown
+                DropdownMenuItem(
+                    text = {
+                        Text(stringResource(when (g) {
+                            PropGroup.TREES -> R.string.road_props_trees
+                            PropGroup.GREENERY -> R.string.road_props_greenery
+                            PropGroup.POLES -> R.string.road_props_poles
+                            PropGroup.STREET -> R.string.road_props_street
+                            PropGroup.WALLS -> R.string.road_props_walls
+                            PropGroup.SURVEY -> R.string.road_props_survey
+                        }))
+                    },
+                    leadingIcon = { Checkbox(checked = on, onCheckedChange = null) },
+                    onClick = { PropChoice.set(context, g, !on) }
+                )
+            }
         }
     }
 }
@@ -968,6 +1137,7 @@ private fun ViewPicker(shown: RoadViewKind, onShown: (RoadViewKind) -> Unit, mod
                         RoadViewKind.DRAWN -> R.string.road_view_drawn
                         RoadViewKind.SCENE -> R.string.road_view_scene
                         RoadViewKind.SEAT -> R.string.road_view_seat
+                        RoadViewKind.MAP -> R.string.road_view_map
                     }
                 )
                 if (kind == shown) FilledTonalButton(onClick = {}) { Text(label) }

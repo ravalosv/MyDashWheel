@@ -118,7 +118,11 @@ enum class BuiltinKind(
     // The driver's car in 3D with the car's problems on it (Car3DStatusTile.kt).
     CAR_3D(R.string.car3d_kind, WidgetCategory.VEHICLE, R.string.car3d_kind_blurb, 4, 3),
     // The road ahead as the phone's Road watch draws its 3D road, experimental (DrawnRoadTile.kt, issue 179).
-    DRAWN_ROAD(R.string.widgets_drawn, WidgetCategory.DRIVING, R.string.widgets_drawn_blurb, 6, 4);
+    DRAWN_ROAD(R.string.widgets_drawn, WidgetCategory.DRIVING, R.string.widgets_drawn_blurb, 6, 4),
+    // The country around the car in 3D, from open data, experimental (World3DTile.kt).
+    WORLD_3D(R.string.widgets_world3d, WidgetCategory.NAVIGATION, R.string.widgets_world3d_blurb, 6, 4),
+    // Internet radio stations, played here (WebRadio.kt).
+    WEB_RADIO(R.string.webradio_kind, WidgetCategory.APPS, R.string.webradio_kind_blurb, 4, 3);
 
     /** The span a fresh tile gets, in the grid's cells. */
     val defaultW: Int get() = coarseW * GRID_SCALE
@@ -134,15 +138,16 @@ enum class BuiltinKind(
  * anyway). Tiles already on a dashboard keep working.
  */
 private val LEFT_OUT_OF_CATALOG = setOf(
-    BuiltinKind.OBD_ALL, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.PARKING, BuiltinKind.DRAWN_ROAD
+    BuiltinKind.OBD_ALL, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.PARKING, BuiltinKind.DRAWN_ROAD,
+    BuiltinKind.WORLD_3D
 )
 
 /**
  * Whether the add sheet offers this kind (see [LEFT_OUT_OF_CATALOG]); My car comes back once it has the driver's own car to show
- * (MyCarLook.kt), and the drawn road is offered while Experimental features are on (Experiments.kt): the phone sends it only then.
+ * (MyCarLook.kt), and the drawn road and the world in 3D are offered while Experimental features are on (Experiments.kt).
  */
 internal val BuiltinKind.offered: Boolean
-    get() = this !in LEFT_OUT_OF_CATALOG || (this == BuiltinKind.MY_CAR && MyCarLook.hasLook) || (this == BuiltinKind.DRAWN_ROAD && Experiments.on.value)
+    get() = this !in LEFT_OUT_OF_CATALOG || (this == BuiltinKind.MY_CAR && MyCarLook.hasLook) || ((this == BuiltinKind.DRAWN_ROAD || this == BuiltinKind.WORLD_3D) && Experiments.on.value)
 
 /**
  * One tile on a dashboard page, placed freely on a [GRID_COLS] x [GRID_ROWS]
@@ -286,7 +291,6 @@ enum class TileBorderColor(@StringRes val labelRes: Int) {
 
 /** How faint a tile may be drawn, and by how much per tap. */
 const val OPACITY_MIN = 0.2f
-const val OPACITY_STEP = 0.1f
 
 /** The opacity one step down ([steps] < 0) or up (> 0) from [opacity], on whole tenths so it never drifts. */
 fun opacityStep(opacity: Float, steps: Int): Float {
@@ -347,9 +351,9 @@ fun BuiltinKind.coarseMinSize(): Pair<Int, Int> = when (this) {
     BuiltinKind.MINE_CLOCK_DATE -> 3 to 1 // MINE: #56
     // Lists: rows need their width.
     BuiltinKind.CALENDAR, BuiltinKind.NOTIFICATIONS, BuiltinKind.QUICK_DIAL, BuiltinKind.FUEL_PRICES, BuiltinKind.WIFI_NETWORKS,
-    BuiltinKind.BT_DEVICES, BuiltinKind.FUEL_LOG, BuiltinKind.RADIO_PRESETS, BuiltinKind.VOICE_NOTES, BuiltinKind.CAN_MON,
+    BuiltinKind.BT_DEVICES, BuiltinKind.FUEL_LOG, BuiltinKind.RADIO_PRESETS, BuiltinKind.WEB_RADIO, BuiltinKind.VOICE_NOTES, BuiltinKind.CAN_MON,
     BuiltinKind.SHARE_ETA, BuiltinKind.DRIVE_HISTORY -> 3 to 2
-    BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP, BuiltinKind.MAPS_INSIDE, BuiltinKind.PIP_ANCHOR, BuiltinKind.DRAWN_ROAD -> 3 to 3 // MINE: #59
+    BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP, BuiltinKind.MAPS_INSIDE, BuiltinKind.PIP_ANCHOR, BuiltinKind.DRAWN_ROAD, BuiltinKind.WORLD_3D -> 3 to 3 // MINE: #59
     // The car in 3D: a smaller one is too small to turn or read.
     BuiltinKind.CAR_3D -> 3 to 2
     BuiltinKind.DASH_BAR -> 1 to 3
@@ -380,7 +384,6 @@ fun DashboardItem.minH(): Int =
 /** How far a tile's content can be zoomed out and in, and by how much per tap. */
 const val ZOOM_MIN = 0.5f
 const val ZOOM_MAX = 2f
-const val ZOOM_STEP = 0.1f
 
 /** The zoom one step out ([steps] < 0) or in (> 0) from [zoom], on whole tenths so it never drifts. */
 fun zoomStep(zoom: Float, steps: Int): Float {

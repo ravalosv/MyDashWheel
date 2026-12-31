@@ -36,6 +36,7 @@ object WazeWake {
     private const val PREFS = "waze_wake"
     private const val KEY_ON = "on"
     private const val KEY_DELAY = "delay_s"
+    private const val KEY_RESTS = "rests_hidden"
 
     const val DELAY_DEFAULT_S = 20
     const val DELAY_MIN_S = 5
@@ -58,7 +59,8 @@ object WazeWake {
     /** How long a closed Waze gets to go before it is opened again. */
     private const val CLOSE_WAIT_MS = 800L
 
-    data class Setting(val on: Boolean = false, val delayS: Int = DELAY_DEFAULT_S)
+    /** [restsHidden]: Waze on no tile in sight, and guiding nowhere, stops drawing ([EmbeddedApp.restsHidden]). */
+    data class Setting(val on: Boolean = false, val delayS: Int = DELAY_DEFAULT_S, val restsHidden: Boolean = true)
 
     private val _setting = MutableStateFlow(Setting())
     val setting: StateFlow<Setting> = _setting.asStateFlow()
@@ -80,7 +82,8 @@ object WazeWake {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         _setting.value = Setting(
             prefs.getBoolean(KEY_ON, false),
-            prefs.getInt(KEY_DELAY, DELAY_DEFAULT_S).coerceIn(DELAY_MIN_S, DELAY_MAX_S)
+            prefs.getInt(KEY_DELAY, DELAY_DEFAULT_S).coerceIn(DELAY_MIN_S, DELAY_MAX_S),
+            prefs.getBoolean(KEY_RESTS, true)
         )
     }
 
@@ -89,7 +92,7 @@ object WazeWake {
         _setting.value = fixed
         loaded = true
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-            .putBoolean(KEY_ON, fixed.on).putInt(KEY_DELAY, fixed.delayS).apply()
+            .putBoolean(KEY_ON, fixed.on).putInt(KEY_DELAY, fixed.delayS).putBoolean(KEY_RESTS, fixed.restsHidden).apply()
     }
 
     /** Whether Waze is on the unit at all: the setting is only offered then. */
@@ -161,7 +164,15 @@ object WazeWake {
         return location && online
     }
 
-    private suspend fun restart(context: Context) {
+    /** Ends Waze's trip by closing it, and opens it again where it was; false without the shell that takes. */
+    internal fun endTrip(context: Context): Boolean {
+        if (!PrivilegedShell.access.value.shell) return false
+        val app = context.applicationContext
+        scope.launch { restart(app, "to end its trip") }
+        return true
+    }
+
+    private suspend fun restart(context: Context, why: String = "after the wake-up") {
         val pkg = WazeScreen.PACKAGE
         if (!PrivilegedShell.access.value.shell) {
             Log.i(TAG, "no privileged shell: Waze can't be closed")
@@ -175,7 +186,7 @@ object WazeWake {
         }
         if (EmbeddedApp.restartInTile(pkg)) {
             Log.i(TAG, "Waze reopened on its tile")
-            DebugLog.note(context, "Waze restarted on its tile after the wake-up")
+            DebugLog.note(context, "Waze restarted on its tile $why")
             return
         }
         val stacks = runCatching { WindowListing.appStacks(DockShell.listStacks(context), pkg) }.getOrDefault(emptyList())
@@ -189,6 +200,6 @@ object WazeWake {
                 .onFailure { Log.w(TAG, "Waze not reopened", it) }
         }
         Log.i(TAG, "Waze ${if (inFront) "closed and reopened" else "closed, it ran behind"}")
-        DebugLog.note(context, "Waze restarted after the wake-up (${if (inFront) "in front" else "behind, closed only"})")
+        DebugLog.note(context, "Waze restarted $why (${if (inFront) "in front" else "behind, closed only"})")
     }
 }

@@ -63,7 +63,8 @@ import kotlin.math.max
  * locks the minute around it as a clip: one MP4 with the time, the place,
  * the car's own speed and its indicators written into the picture, and a
  * notes file beside it with the same data second by second. Clips stay on
- * the phone until shared or deleted; nothing is uploaded anywhere.
+ * the phone until shared or deleted; they are sent nowhere but to the
+ * driver's own server, and only once the driver set one up ([ClipUpload]).
  *
  * No sound is recorded: it isn't needed for what happened on the road, and
  * it would record the people in the car.
@@ -98,7 +99,9 @@ data class ClipInfo(
     val at: Long,
     val trigger: String,
     val durationMs: Long,
-    val bytes: Long
+    val bytes: Long,
+    /** On the driver's server ([ClipUpload]). */
+    val uploaded: Boolean = false
 ) {
     val video: File get() = File(dir, "clip.mp4")
     val notes: File get() = File(dir, "clip.json")
@@ -157,7 +160,8 @@ object RoadClips {
             at = notes?.optLong("at", video.lastModified()) ?: video.lastModified(),
             trigger = notes?.optString("trigger", "button") ?: "button",
             durationMs = notes?.optLong("durationMs") ?: 0L,
-            bytes = video.length()
+            bytes = video.length(),
+            uploaded = File(dir, ClipUpload.MARKER).exists()
         )
     }
 }
@@ -225,18 +229,19 @@ class RoadRecorder(context: Context) {
     private val samples = ArrayDeque<Sample>()
 
     /** The 3D road at one moment, and how the camera saw the road then: enough to lay the drawing over the video later. */
-    private class Drawn(val elapsedMs: Long, val picture: RoadPicture, val horizonY: Float, val carX: Float, val hfov: Float)
+    private class Drawn(val elapsedMs: Long, val picture: RoadPicture, val horizonY: Float, val carX: Float, val hfov: Float, val noMap: String?)
 
     private val drawn = ArrayDeque<Drawn>()
     @Volatile private var drawnAt = 0L
 
     /** The 3D road Road watch just drew, kept [DRAWN_EVERY_MS] apart: a clip gets those of its minute beside its video. */
-    fun picture(picture: RoadPicture, horizonY: Float, carX: Float, hfov: Float) {
+    /** [noMap]: why the drawing has no map, kept in the clip's road notes. */
+    fun picture(picture: RoadPicture, horizonY: Float, carX: Float, hfov: Float, noMap: String? = null) {
         val now = SystemClock.elapsedRealtime()
         if (now - drawnAt < DRAWN_EVERY_MS) return
         drawnAt = now
         handler.post {
-            drawn.addLast(Drawn(now, picture, horizonY, carX, hfov))
+            drawn.addLast(Drawn(now, picture, horizonY, carX, hfov, noMap))
             while (now - drawn.first().elapsedMs > RING_MS + AFTER_MS) drawn.removeFirst()
         }
     }
@@ -290,6 +295,8 @@ class RoadRecorder(context: Context) {
         sensors?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)?.let { sensors.registerListener(shock, it, SensorManager.SENSOR_DELAY_GAME) }
         sensors?.getDefaultSensor(Sensor.TYPE_GRAVITY)?.let { sensors.registerListener(shock, it, SensorManager.SENSOR_DELAY_UI) }
         runCatching { power?.addThermalStatusListener(heat) }
+        // Clips a last drive could not send (no signal at the time) go now.
+        ClipUpload.kick(app)
         handler.post {
             // After a stop whose work left the sampling running (see stop): one loop, not two.
             handler.removeCallbacks(sampleTick)
@@ -561,7 +568,11 @@ class RoadRecorder(context: Context) {
                 // The 3D road, one line a drawing, timed like the notes' samples: from the video's start.
                 if (roads.isNotEmpty()) File(dir, ClipInfo.ROAD_FILE).bufferedWriter().use { out ->
                     for (d in roads) {
-                        out.write("{\"offsetMs\":${d.elapsedMs - first},\"horizonY\":${d.horizonY},\"carX\":${d.carX},\"hfov\":${d.hfov},\"sketch\":")
+                        out.write("{\"offsetMs\":${d.elapsedMs - first},\"horizonY\":${d.horizonY},\"carX\":${d.carX},\"hfov\":${d.hfov},")
+                        // Where the drawing's frame stands on the Earth, for the walls in the video to be placed (tools/world3d).
+                        d.picture.around?.takeIf { !it.originLat.isNaN() }?.let { out.write("\"lat\":${it.originLat},\"lon\":${it.originLon},\"deg\":${it.frameDeg},") }
+                        d.noMap?.let { out.write("\"noMap\":${JSONObject.quote(it)},") }
+                        out.write("\"sketch\":")
                         out.write(LinkCodec.encode(RoadSketch(d.picture)).decodeToString())
                         out.write("}\n")
                     }
@@ -571,6 +582,7 @@ class RoadRecorder(context: Context) {
                 check(part.renameTo(video)) { "could not rename ${part.name}" }
                 trim()
                 RoadClips.refresh(app)
+                ClipUpload.kick(app)
             } catch (e: Exception) {
                 Log.w(TAG, "could not build the clip", e)
             } finally {
@@ -594,6 +606,8 @@ class RoadRecorder(context: Context) {
             .put("durationMs", durationMs)
             .put("noSound", true)
             .put("zoom", RoadStats.zoom.toDouble())
+            .put("frame", RoadStats.frame)
+            .put("farLook", RoadStats.hasFar)
             .put("segments", JSONArray(parts.map { JSONObject().put("name", it.name).put("bytes", it.length()).put("sha256", sha256(it)) }))
             .put("samples", JSONArray(rows.map { s ->
                 JSONObject()

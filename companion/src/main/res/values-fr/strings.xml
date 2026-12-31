@@ -126,7 +126,7 @@
     <string name="car_auto_none">Aucun appareil Bluetooth n\'est associé à ce téléphone. Associez d\'abord la voiture dans Bluetooth.</string>
     <string name="car_auto_permission">Autorisez Appareils à proximité pour que le compagnon sache quand vous montez en voiture.</string>
     <string name="status_sleeping">Démarre dans la voiture</string>
-    <string name="status_sleeping_detail">Le partage démarre tout seul quand le téléphone se connecte à %1$s.</string>
+    <string name="status_sleeping_detail">Le partage démarre tout seul quand le téléphone se connecte à %1$s. Déjà en voiture et rien ne démarre ? Désactivez « Démarrer dans la voiture ».</string>
     <string name="obd_relay_title">OBD par ce téléphone</string>
     <string name="obd_relay_off">Désactivé : la voiture utilise son propre Bluetooth</string>
     <string name="obd_relay_ready">%1$s, prêt quand la voiture le demande</string>
@@ -228,6 +228,8 @@
     <string name="update_installed">Version %1$s</string>
     <string name="update_auto_detail">Les nouvelles versions se téléchargent seules en Wi-Fi.</string>
     <string name="update_checking">Recherche d\'une mise à jour…</string>
+    <string name="update_beta">Mises à jour bêta</string>
+    <string name="update_beta_detail">Les nouvelles versions dès qu\'elles sont prêtes, avant tout le monde</string>
     <string name="update_checked_at">À jour. Vérifié à %1$s.</string>
     <string name="update_check_failed">Vérification impossible. Le téléphone est-il connecté à Internet ?</string>
     <string name="update_allow_installs">Autorisez les installations depuis cette appli, puis touchez Installer à nouveau.</string>

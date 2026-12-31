@@ -70,6 +70,7 @@ import com.google.android.filament.Viewport
 import com.google.android.filament.android.UiHelper
 import com.google.android.filament.gltfio.AssetLoader
 import com.google.android.filament.gltfio.FilamentAsset
+import com.google.android.filament.gltfio.FilamentInstance
 import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.IBLPrefilterContext
@@ -107,6 +108,19 @@ internal object Car3D {
     private var assetLoader: AssetLoader? = null
     private var resourceLoader: ResourceLoader? = null
     private var asset: FilamentAsset? = null
+    /**
+     * The car upside down under the floor, for a glossy floor ([Car3DFloor.MIRROR]): a second
+     * instance of the same model, sharing its meshes and textures, in the scene only then.
+     */
+    private var mirror: FilamentInstance? = null
+    private var mirrorShown = false
+    private val mirrorNamed = HashMap<String, Int>()
+    private val mirrorHinges = HashMap<String, Pair<Int, FloatArray>>()
+    /** The floor under the car ([Car3DFloorModel]), and what it was made for. */
+    private var floorAsset: FilamentAsset? = null
+    private var floorKey: String? = null
+    private var wantFloor = Car3DFloor.NONE
+    private var wantFloorColour = 0L
     private var light = 0
     private var ibl: IndirectLight? = null
     private var loaded: String? = null
@@ -168,15 +182,20 @@ internal object Car3D {
         // Nothing describes the destroyed asset while the next one loads: a model that fails
         // to load (a foreign file in a pack) otherwise left its entities to be moved, lit and
         // destroyed a second time.
-        asset = null; loaded = null
-        centres.clear(); hinges.clear(); named.clear()
+        asset = null; loaded = null; mirror = null; mirrorShown = false
+        dropFloor()
+        centres.clear(); hinges.clear(); named.clear(); mirrorNamed.clear(); mirrorHinges.clear()
         val loader = assetLoader ?: AssetLoader(e, UbershaderProvider(e), EntityManager.get()).also { assetLoader = it }
         val resources = resourceLoader ?: ResourceLoader(e).also { resourceLoader = it }
-        val a = loader.createAsset(glb) ?: error("not a glb")
+        // Two instances: the car, and its reflection for a glossy floor (added to the scene only then).
+        val instances = arrayOfNulls<FilamentInstance>(2)
+        val a = loader.createInstancedAsset(glb, instances) ?: error("not a glb")
         resources.loadResources(a)
         a.releaseSourceData()
-        s.addEntities(a.entities)
+        val car = instances[0] ?: error("no instance")
+        s.addEntities(car.entities)
         asset = a
+        mirror = instances[1]
         loaded = key
 
         val box = a.boundingBox
@@ -189,7 +208,7 @@ internal object Car3D {
         val rm = e.renderableManager
         val m = FloatArray(16)
         val fb = FBox()
-        for (ent in a.entities) {
+        for (ent in car.entities) {
             val name = a.getName(ent) ?: continue
             if (name.startsWith("Hinge_")) {
                 tm.getTransform(tm.getInstance(ent), m)
@@ -207,7 +226,76 @@ internal object Car3D {
                 )
             }
         }
+        mirror?.let { mi ->
+            for (ent in mi.entities) {
+                val name = a.getName(ent) ?: continue
+                if (name.startsWith("Hinge_")) {
+                    tm.getTransform(tm.getInstance(ent), m)
+                    mirrorHinges[name] = ent to m.copyOf()
+                }
+                if (rm.hasComponent(ent)) {
+                    mirrorNamed[name] = ent
+                    // Drawn before the floor and the car: its own glass must not cover them.
+                    rm.setPriority(rm.getInstance(ent), 2)
+                }
+            }
+            // Upside down about the ground (the lowest point of the car: its tyres).
+            val g = lo[1]
+            tm.setTransform(tm.getInstance(mi.root), floatArrayOf(1f, 0f, 0f, 0f, 0f, -1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 2 * g, 0f, 1f))
+        }
+        applyFloor()
         Log.i(TAG, "model in ${SystemClock.elapsedRealtime() - t0} ms: ${named.size} parts, hinges ${hinges.keys}")
+    }
+
+    /** What the car stands on ([Car3DLook]): the floor in [colour] (sRGB 0xAARRGGBB), and the reflection on a glossy one. */
+    fun setFloor(kind: Car3DFloor, colour: Long) {
+        wantFloor = kind
+        wantFloorColour = colour
+        if (asset != null) applyFloor()
+    }
+
+    private fun applyFloor() {
+        val e = engine ?: return
+        val s = scene ?: return
+        val loader = assetLoader ?: return
+        val resources = resourceLoader ?: return
+        val key = "$wantFloor:$wantFloorColour:$loaded"
+        if (key != floorKey) {
+            dropFloor()
+            floorKey = key
+            if (wantFloor != Car3DFloor.NONE) runCatching {
+                val length = hi[0] - lo[0]
+                val width = hi[2] - lo[2]
+                val f = loader.createAsset(Car3DFloorModel.glb(wantFloor, wantFloorColour, length, width, length * 1.5f))
+                    ?: error("floor not made")
+                resources.loadResources(f)
+                f.releaseSourceData()
+                val tm = e.transformManager
+                val rm = e.renderableManager
+                // Just above the ground, round the car's middle.
+                val cx = (lo[0] + hi[0]) / 2
+                val cz = (lo[2] + hi[2]) / 2
+                tm.setTransform(tm.getInstance(f.root), floatArrayOf(1f, 0f, 0f, 0f, 0f, 1f, 0f, 0f, 0f, 0f, 1f, 0f, cx, lo[1] + 0.002f, cz, 1f))
+                for (ent in f.entities) if (rm.hasComponent(ent)) rm.setPriority(rm.getInstance(ent), 3)
+                s.addEntities(f.entities)
+                floorAsset = f
+            }.onFailure { Log.w(TAG, "floor not made", it) }
+        }
+        val showMirror = wantFloor == Car3DFloor.MIRROR
+        val mi = mirror
+        if (mi != null && showMirror != mirrorShown) {
+            if (showMirror) s.addEntities(mi.entities) else s.removeEntities(mi.entities)
+            mirrorShown = showMirror
+        }
+    }
+
+    private fun dropFloor() {
+        floorAsset?.let { f ->
+            scene?.removeEntities(f.entities)
+            assetLoader?.destroyAsset(f)
+        }
+        floorAsset = null
+        floorKey = null
     }
 
     /** A sun and an even studio sky made here (no file), for the paint's highlights. */
@@ -262,10 +350,11 @@ internal object Car3D {
         val e = engine ?: return
         val rm = e.renderableManager
         for (n in names) {
-            val ent = named[n] ?: continue
-            val ri = rm.getInstance(ent)
-            if (ri == 0) continue
-            for (p in 0 until rm.getPrimitiveCount(ri)) rm.getMaterialInstanceAt(ri, p).setParameter("emissiveFactor", r, g, b)
+            for (ent in listOfNotNull(named[n], mirrorNamed[n])) {
+                val ri = rm.getInstance(ent)
+                if (ri == 0) continue
+                for (p in 0 until rm.getPrimitiveCount(ri)) rm.getMaterialInstanceAt(ri, p).setParameter("emissiveFactor", r, g, b)
+            }
         }
     }
 
@@ -278,7 +367,7 @@ internal object Car3D {
     fun setGlowOnly(names: Collection<String>, r: Float, g: Float, b: Float) {
         val e = engine ?: return
         val rm = e.renderableManager
-        for ((n, ent) in named) {
+        for ((n, ent) in named.entries + mirrorNamed.entries) {
             val on = n in names
             val ri = rm.getInstance(ent)
             if (ri == 0) continue
@@ -298,12 +387,17 @@ internal object Car3D {
         val tm = e.transformManager
         val ti = tm.getInstance(ent)
         if (ti != 0) tm.setTransform(ti, times(rest, r))
+        mirrorHinges[name]?.let { (me, mrest) ->
+            val mi = tm.getInstance(me)
+            if (mi != 0) tm.setTransform(mi, times(mrest, r))
+        }
     }
 
     private fun destroy() {
         if (users > 0) return
         val e = engine ?: return
         runCatching {
+            dropFloor()
             asset?.let { a -> scene?.removeEntities(a.entities); assetLoader?.destroyAsset(a) }
             resourceLoader?.destroy()
             assetLoader?.destroy()
@@ -313,7 +407,8 @@ internal object Car3D {
             e.destroy()
         }.onFailure { Log.w(TAG, "letting go", it) }
         engine = null; scene = null; asset = null; assetLoader = null; resourceLoader = null; ibl = null; light = 0; loaded = null
-        centres.clear(); hinges.clear(); named.clear()
+        mirror = null; mirrorShown = false
+        centres.clear(); hinges.clear(); named.clear(); mirrorNamed.clear(); mirrorHinges.clear()
     }
 }
 
@@ -367,10 +462,13 @@ internal fun Car3DProblems(
     /** The problem chips and Whole car down the side; off where a look shows the car as scenery. */
     chips: Boolean = true,
     /** Experimental: the car as it is now, its open doors open and its lamps lit ([rememberCarLive]). */
-    live: CarLive = CarLive.None
+    live: CarLive = CarLive.None,
+    /** The car alone, turning slowly on itself, nothing behind it (the first page of the settings). */
+    turning: Boolean = false
 ) {
     val staged = rememberStage(model)
     val stage = staged.stage
+    stage.turning = turning
     val ready = staged.ready
     val failed = staged.failed
     var pin by remember { mutableStateOf<Offset?>(null) }
@@ -382,11 +480,10 @@ internal fun Car3DProblems(
     val pick by rememberUpdatedState(onPick)
     val density = LocalDensity.current
 
+    val backdrop by Car3DLook.backdrop.collectAsState()
     BoxWithConstraints(modifier.clip(DashShape.Medium)) {
-        // The stage: a soft spot on a dark floor behind the car.
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(Brush.radialGradient(listOf(DashColors.CardHi.copy(alpha = 0.9f), Color.Transparent), Offset(size.width / 2, size.height * 0.4f), size.maxDimension * 0.6f))
-        }
+        // The stage: what is behind the car ([Car3DLook]); at first a soft spot in the card's colour.
+        if (!turning) Car3DBackdropLayer(backdrop, DashColors.CardHi, Modifier.fillMaxSize())
         if (!failed) {
             AndroidView(
                 factory = { TextureView(it).also(stage::attach) },
@@ -416,7 +513,7 @@ internal fun Car3DProblems(
                 Text(
                     selected.number.toString(),
                     color = if (selected.serious == 2) Color.White else Color(0xFF111111),
-                    fontWeight = FontWeight.Black,
+                    fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.labelLarge
                 )
             }
@@ -432,7 +529,7 @@ internal fun Car3DProblems(
                     .border(1.dp, tone.copy(alpha = 0.5f), DashShape.Small)
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
-                Text(selected.label, color = DashColors.TextPrimary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(selected.label, color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         // One chip per problem, and the whole car.
@@ -464,6 +561,19 @@ private fun rememberStage(model: File): Staged {
     var ready by remember(model) { mutableStateOf(false) }
     var failed by remember(model) { mutableStateOf(false) }
     val stage = remember { Stage(context) }
+    remember(context) { Car3DLook.load(context.applicationContext); 0 }
+    val floor by Car3DLook.floor.collectAsState()
+    val backdrop by Car3DLook.backdrop.collectAsState()
+    val scale by Car3DLook.scale.collectAsState()
+    LaunchedEffect(floor, backdrop, ready) {
+        if (ready) {
+            Car3D.setFloor(floor, backdrop.floor)
+            stage.redraw()
+        }
+    }
+    val turn by Car3DLook.turn.collectAsState()
+    // The turning speed too: a car that turns is fitted seen from every side.
+    LaunchedEffect(scale, turn, ready) { if (ready) stage.rescale() }
     // A pack imported again puts its model at the same path: the file alone is the same key, so
     // the car as published is one too, and the file's date tells a new model from a picture added.
     val look by MyCarLook.shown.collectAsState()
@@ -535,7 +645,7 @@ private fun Chip3D(text: String, on: Boolean, onClick: () -> Unit) {
     Text(
         text,
         color = if (on) DashColors.OnAccent else DashColors.TextSecondary,
-        fontWeight = if (on) FontWeight.Bold else FontWeight.Normal,
+        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
         style = MaterialTheme.typography.labelMedium,
         modifier = Modifier
             .clip(DashShape.Pill)
@@ -567,6 +677,11 @@ private class Stage(context: Context) : Choreographer.FrameCallback {
     /** The model this stage is framed for ([Car3D.loadedKey]'s form). */
     var modelKey: String? = null
     var onPin: (Offset?) -> Unit = {}
+    /** The whole car turns slowly on itself while nothing else is shown on it. */
+    var turning = false
+    private var lastTurn = 0L
+    /** Once round in 30 s on the settings' first page; elsewhere as fast as the driver set it, or not at all. */
+    private fun turnSpeed() = if (turning) 1f else Car3DLook.turn.value
 
     private var pose: CamPose? = null
     private var from: CamPose? = null
@@ -658,38 +773,52 @@ private class Stage(context: Context) : Choreographer.FrameCallback {
         wake()
     }
 
+    /** Something in the shared scene changed (the floor): draw again. */
+    fun redraw() { if (renderer != null) wake() }
+
+    /** The size setting changed: the whole car again at the new size (a part shown stays). */
+    fun rescale() {
+        if (renderer == null || target != null) return
+        pose = whole(); to = pose; from = pose
+        wake()
+    }
+
     /**
      * The whole car, filling the view: the camera backs off just enough for
-     * every corner of the car's box to be inside the picture.
+     * every corner of the car's box to be inside the picture, then comes
+     * nearer by the size setting ([Car3DLook.scale]).
      */
     private fun whole(): CamPose {
         val lo = Car3D.lo
         val hi = Car3D.hi
         val c = Car3DSpots.WHOLE
         val t = floatArrayOf((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2)
-        val yaw = Math.toRadians(c.yaw.toDouble())
         val pitch = Math.toRadians(c.pitch.toDouble())
-        // From the target toward the eye, and the camera's own axes.
-        val back = floatArrayOf((cos(pitch) * cos(yaw)).toFloat(), sin(pitch).toFloat(), (cos(pitch) * sin(yaw)).toFloat())
-        val f = floatArrayOf(-back[0], -back[1], -back[2])
-        val r = norm(cross(f, floatArrayOf(0f, 1f, 0f)))
-        val u = cross(r, f)
         val aspect = if (height > 0) width.toFloat() / height else 1.6f
         val tanV = tan(Math.toRadians(FOV / 2)).toFloat()
         val tanH = tanV * aspect
         var dist = 0f
-        for (i in 0 until 8) {
-            val corner = floatArrayOf(
-                (if (i and 1 == 0) lo[0] else hi[0]) - t[0],
-                (if (i and 2 == 0) lo[1] else hi[1]) - t[1],
-                (if (i and 4 == 0) lo[2] else hi[2]) - t[2]
-            )
-            val z = dot(corner, f)
-            dist = max(dist, kotlin.math.abs(dot(corner, r)) / tanH - z)
-            dist = max(dist, kotlin.math.abs(dot(corner, u)) / tanV - z)
+        // Turning, the car has to fit seen from every side, not only from where the camera starts.
+        for (turned in if (turnSpeed() > 0f) 0 until 360 step 15 else 0..0) {
+            val yaw = Math.toRadians((c.yaw + turned).toDouble())
+            // From the target toward the eye, and the camera's own axes.
+            val back = floatArrayOf((cos(pitch) * cos(yaw)).toFloat(), sin(pitch).toFloat(), (cos(pitch) * sin(yaw)).toFloat())
+            val f = floatArrayOf(-back[0], -back[1], -back[2])
+            val r = norm(cross(f, floatArrayOf(0f, 1f, 0f)))
+            val u = cross(r, f)
+            for (i in 0 until 8) {
+                val corner = floatArrayOf(
+                    (if (i and 1 == 0) lo[0] else hi[0]) - t[0],
+                    (if (i and 2 == 0) lo[1] else hi[1]) - t[1],
+                    (if (i and 4 == 0) lo[2] else hi[2]) - t[2]
+                )
+                val z = dot(corner, f)
+                dist = max(dist, kotlin.math.abs(dot(corner, r)) / tanH - z)
+                dist = max(dist, kotlin.math.abs(dot(corner, u)) / tanV - z)
+            }
         }
         // A car is rounder than its box: its corners can go a little past the edges.
-        return CamPose(t[0], t[1], t[2], c.yaw, c.pitch, dist * 0.94f)
+        return CamPose(t[0], t[1], t[2], c.yaw, c.pitch, dist * 0.94f / Car3DLook.scale.value)
     }
 
     /** Turns to [p] (null: the whole car), opens what hides it, lights it. */
@@ -819,7 +948,8 @@ private class Stage(context: Context) : Choreographer.FrameCallback {
         // The frame the camera arrives on is drawn too: the pin waits for it.
         if (wasMoving && !moving) owed = true
         wasMoving = moving
-        if (!moving && !opening && !pulsing && !owed) return
+        val turns = turnSpeed() > 0f && target == null && !moving
+        if (!moving && !opening && !pulsing && !owed && !turns) return
         // Nothing to draw into yet (no surface, or a card whose model has none of the hinges it
         // asks for and never attaches one): the surface's arrival wakes the stage again, so no
         // frame is posted meanwhile; otherwise every hinge and glow was set at vsync for nothing.
@@ -829,6 +959,12 @@ private class Stage(context: Context) : Choreographer.FrameCallback {
         val a = from
         val b = to
         if (a != null && b != null) pose = if (moving) lerp(a, b, smooth((now - moveStart).toFloat() / moveMs)) else b
+        // Once round in 30 s; after a pause it goes on from where it stood.
+        if (turns) pose?.let { p ->
+            val turned = p.copy(yaw = (p.yaw + (now - lastTurn).coerceIn(0L, 100L) * 0.012f * turnSpeed()) % 360f)
+            pose = turned; from = turned; to = turned
+        }
+        lastTurn = now
         for (h in Car3D.hinges.keys) Car3D.setHinge(h, hingeNow(h, now))
         // This card's light, and no other card's: the parts are shared.
         val k = when {
@@ -847,7 +983,7 @@ private class Stage(context: Context) : Choreographer.FrameCallback {
         }
         // The pin follows the part; while the camera travels it waits.
         onPin(if (moving || target == null) null else project(target!!))
-        if (moving || opening || pulsing || owed) post()
+        if (moving || opening || pulsing || owed || turns) post()
     }
 
     private fun draw(frameTimeNanos: Long): Boolean {

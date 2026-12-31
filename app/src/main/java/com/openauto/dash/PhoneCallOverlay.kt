@@ -152,7 +152,7 @@ object PhoneCallOverlay {
         scope.launch {
             // Again when reverse is engaged: the same design then moves above the camera.
             combine(style, reversingFlow()) { style, _ -> style }.collect { style ->
-                if (style != null && !Settings.canDrawOverlays(app)) PipAnchor.grantOverlayPermission(app)
+                if (style != null && !Settings.canDrawOverlays(app) && DockShell.unattended(app)) PipAnchor.grantOverlayPermission(app)
                 val w = window ?: AlertWindow(app, "call", AlertKind.CALL.cardAt.gravity, aboveCamera = { reversingNow() }, rank = AlertKind.CALL.rank).also { window = it }
                 if (style != null && w.canShow()) {
                     _showing.value = w.show(style) { CallAlertContent(style) }
@@ -385,15 +385,15 @@ private fun CallPanel(call: PhoneCall) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                listOfNotNull(call.app, stringResource(R.string.phone_call_incoming)).joinToString(" · ").uppercase(),
-                color = DashColors.Accent, letterSpacing = 1.5.sp,
-                fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge
+                listOfNotNull(call.app, stringResource(R.string.phone_call_incoming)).joinToString(" · "),
+                color = DashColors.Accent,
+                fontWeight = FontWeight.Medium, style = MaterialTheme.typography.labelLarge
             )
             Spacer(Modifier.weight(1f))
             CallerAvatar(call, 148.dp)
             Spacer(Modifier.height(22.dp))
             Text(
-                callTitle(call), color = DashColors.TextPrimary, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                callTitle(call), color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                 maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.headlineMedium
             )
             if (call.name != null && call.number != null) {
@@ -422,7 +422,7 @@ private fun CallFullScreen(call: PhoneCall) {
             CallerAvatar(call, 140.dp)
             Spacer(Modifier.height(20.dp))
             Text(
-                callTitle(call), color = DashColors.TextPrimary, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+                callTitle(call), color = DashColors.TextPrimary, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center,
                 maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.displaySmall
             )
             Spacer(Modifier.height(8.dp))
@@ -461,7 +461,7 @@ private fun CallDuration(answeredAt: Long) {
     val total = ((now - answeredAt) / 1000).coerceAtLeast(0)
     val text = if (total >= 3600) "%d:%02d:%02d".format(total / 3600, total / 60 % 60, total % 60)
     else "%d:%02d".format(total / 60, total % 60)
-    Text(text, color = DashColors.Good, style = MaterialTheme.typography.bodyMedium)
+    Text(text, color = DashColors.GoodInk, style = MaterialTheme.typography.bodyMedium)
 }
 
 @Composable

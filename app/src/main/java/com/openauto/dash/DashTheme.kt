@@ -69,7 +69,11 @@ enum class DashThemeMode(@StringRes val titleRes: Int, @StringRes val descriptio
     PAPER(R.string.dash_theme_paper, R.string.dash_theme_paper_desc),
     OPEN(R.string.dash_theme_open, R.string.dash_theme_open_desc),
     // Canvas's live map as the page, with Open's frameless widgets laid straight on it (HeadsUpSkin.kt).
-    HEADS_UP(R.string.dash_theme_heads_up, R.string.dash_theme_heads_up_desc)
+    HEADS_UP(R.string.dash_theme_heads_up, R.string.dash_theme_heads_up_desc),
+    // The Christmas looks (ChristmasLooks.kt).
+    SNOW_NIGHT(R.string.dash_theme_snow_night, R.string.dash_theme_snow_night_desc),
+    GARLAND(R.string.dash_theme_garland, R.string.dash_theme_garland_desc),
+    KNIT(R.string.dash_theme_knit, R.string.dash_theme_knit_desc)
 }
 
 /** Dark or light version of the theme; [AUTO] follows the car's day/night mode. */
@@ -140,10 +144,12 @@ data class DashPalette(
     val Warning: Color = Tacho,
     /** The face of the hero numerals (speed, clock) and how heavy they are. */
     val Font: DashFont = DashFont.SANS,
-    val HeroWeight: FontWeight = FontWeight.ExtraBold,
+    val HeroWeight: FontWeight = if (Skin == DashSkin.STANDARD) FontWeight.SemiBold else FontWeight.ExtraBold,
     /** What the middle of the standard bar shows. */
     val BarStyle: DashBarStyle = DashBarStyle.STANDARD,
-    val Open: Boolean = false
+    val Open: Boolean = false,
+    /** A festive page behind the tiles and a trim on each card (ChristmasLooks.kt); null in every other look. */
+    val Festive: DashFestive? = null
 ) {
     /**
      * [Accent] for words (hints, links, a tile's "tap to…"): the accent itself
@@ -160,6 +166,21 @@ data class DashPalette(
             ink = lerp(Accent, TextPrimary, t.coerceAtMost(1f))
         }
         ink
+    }
+
+    /** [Good] and [Critical] for words: the same move toward [TextPrimary], until they read on the page and on a card. */
+    val GoodInk: Color by lazy { inkOf(Good) }
+    val CriticalInk: Color by lazy { inkOf(Critical) }
+
+    private fun inkOf(c: Color): Color {
+        val pages = listOf(Background, Card.compositeOver(Background)) + BackgroundStops
+        var t = 0f
+        var ink = c
+        while (t < 1f && pages.any { contrastRatio(ink.compositeOver(it), it) < TEXT_CONTRAST }) {
+            t += 0.05f
+            ink = lerp(c, TextPrimary, t.coerceAtMost(1f))
+        }
+        return ink
     }
 
     /**
@@ -213,19 +234,18 @@ enum class DashBarStyle { STANDARD, CLUSTER }
 
 /** The one amber: deep enough to read on a pale page by day, bright by night. */
 internal val AmberNight = Color(0xFFF2A33A)
-internal val AmberDay = Color(0xFFB86E0E)
+internal val AmberDay = Color(0xFF9A5A08)
 
 private val AutoDarkPalette = DashPalette(
     Background = Color(0xFF0B0C0F), Bar = Color(0xFF141518), Card = Color(0xFF1E2024), CardHi = Color(0xFF2A2D33),
     Accent = Color(0xFF8AB4F8), Secondary = Color(0xFFF6AD7B), Critical = Color(0xFFF28B82),
-    Good = Color(0xFF81C995), Muted = Color(0xFF9AA0A6), TextPrimary = Color(0xFFE8EAED), TextSecondary = Color(0xFF9AA0A6),
-    Accent2 = Color(0xFFC58AF9), Glow = 0.35f
+    Good = Color(0xFF81C995), Muted = Color(0xFF9AA0A6), TextPrimary = Color(0xFFE8EAED), TextSecondary = Color(0xFF9AA0A6)
 )
 private val AutoLightPalette = DashPalette(
     Background = Color(0xFFF1F3F4), Bar = Color.White, Card = Color.White, CardHi = Color(0xFFE3E6EA),
     Accent = Color(0xFF1A73E8), Secondary = Color(0xFFE8710A), Critical = Color(0xFFD93025),
     Good = Color(0xFF188038), Muted = Color(0xFF5F6368), TextPrimary = Color(0xFF202124), TextSecondary = Color(0xFF5F6368),
-    Accent2 = Color(0xFF7B4DFF), Line = Color.Black.copy(alpha = 0.08f), Light = true
+    Line = Color.Black.copy(alpha = 0.08f), Light = true
 )
 // Original: the pre-Aurora day/night palettes with no glow, no accent gradient
 // and no rim lines, so shared components render exactly as they first did.
@@ -239,7 +259,7 @@ private val AuroraPalette = DashPalette(
     Background = Color(0xFF080D1C), Bar = Color(0xCC0B1226), Card = Color(0xE60E1730), CardHi = Color(0x24FFFFFF),
     Accent = Color(0xFF5AD0FF), Secondary = Color(0xFF4EE3A5), Critical = Color(0xFFFF5D7A),
     Good = Color(0xFF4EE3A5), Muted = Color(0xFF8593B3), TextPrimary = Color(0xFFF2F7FF), TextSecondary = Color(0xFFAEBBD6),
-    Accent2 = Color(0xFF9B7BFF), Line = Color.White.copy(alpha = 0.12f), Glass = true, Glow = 1f,
+    Line = Color.White.copy(alpha = 0.12f), Glass = true, Glow = 1f,
     BackgroundStops = listOf(Color(0xFF0E1730), Color(0xFF080D1C), Color(0xFF130F2C))
 )
 // Light glass: frosted white panels over a pale blue -> lilac wash.
@@ -247,47 +267,47 @@ private val AuroraLightPalette = DashPalette(
     Background = Color(0xFFF3F6FC), Bar = Color(0xCCFFFFFF), Card = Color(0xF2FFFFFF), CardHi = Color(0x140E1630),
     Accent = Color(0xFF0092D6), Secondary = Color(0xFF0E9F6A), Critical = Color(0xFFE0344F),
     Good = Color(0xFF0E9F6A), Muted = Color(0xFF626D8A), TextPrimary = Color(0xFF0E1630), TextSecondary = Color(0xFF4D5B7A),
-    Accent2 = Color(0xFF7B5CF0), Line = Color(0x1A0E1630), Glass = true, Glow = 0.3f,
+    Line = Color(0x1A0E1630), Glass = true, Glow = 0.3f,
     BackgroundStops = listOf(Color(0xFFE6F0FF), Color(0xFFF6F8FC), Color(0xFFEFE9FF)), Light = true
 )
 private val NeonDarkPalette = DashPalette(
     Background = Color(0xFF030817), Bar = Color(0xFF071126), Card = Color(0xFF0A1935), CardHi = Color(0xFF13294A),
     Accent = Color(0xFF4B9BFF), Secondary = Color(0xFFA46BFF), Critical = Color(0xFFFF5F72),
     Good = Color(0xFF36E0A0), Muted = Color(0xFF8292B0), TextPrimary = Color(0xFFF4F7FF), TextSecondary = Color(0xFFB5C0D6),
-    Accent2 = Color(0xFFA46BFF), Glow = 0.8f,
+    Glow = 0.8f,
     BackgroundStops = listOf(Color(0xFF050C22), Color(0xFF030817))
 )
 private val NeonLightPalette = DashPalette(
     Background = Color(0xFFF4F6FF), Bar = Color.White, Card = Color.White, CardHi = Color(0xFFE6EBFA),
     Accent = Color(0xFF2F6BFF), Secondary = Color(0xFF8A4DFF), Critical = Color(0xFFE5364D),
     Good = Color(0xFF0FA36B), Muted = Color(0xFF656E8B), TextPrimary = Color(0xFF0A1330), TextSecondary = Color(0xFF4A5577),
-    Accent2 = Color(0xFF8A4DFF), Line = Color.Black.copy(alpha = 0.08f), Glow = 0.2f,
+    Line = Color.Black.copy(alpha = 0.08f), Glow = 0.2f,
     BackgroundStops = listOf(Color(0xFFEBF0FF), Color(0xFFF7F8FF)), Light = true
 )
 private val CleanLightPalette = DashPalette(
     Background = Color(0xFFF5F7FA), Bar = Color.White, Card = Color.White, CardHi = Color(0xFFEAF0F7),
     Accent = Color(0xFF246BCE), Secondary = Color(0xFF8A5A00), Critical = Color(0xFFC62828),
     Good = Color(0xFF177245), Muted = Color(0xFF667085), TextPrimary = Color(0xFF101828), TextSecondary = Color(0xFF667085),
-    Accent2 = Color(0xFF6A4FD8), Line = Color.Black.copy(alpha = 0.08f), Light = true
+    Line = Color.Black.copy(alpha = 0.08f), Light = true
 )
 private val CleanDarkPalette = DashPalette(
     Background = Color(0xFF0F1115), Bar = Color(0xFF16191E), Card = Color(0xFF1B1F25), CardHi = Color(0xFF262B33),
     Accent = Color(0xFF6AA3F0), Secondary = Color(0xFFE0A33A), Critical = Color(0xFFFF6B6B),
     Good = Color(0xFF4CC38A), Muted = Color(0xFF8A93A3), TextPrimary = Color(0xFFF2F4F7), TextSecondary = Color(0xFFA3ABB9),
-    Accent2 = Color(0xFF9A86F0), Line = Color.White.copy(alpha = 0.08f)
+    Line = Color.White.copy(alpha = 0.08f)
 )
 private val DarkGlassPalette = DashPalette(
     Background = Color(0xFF05070B), Bar = Color(0xCC101722), Card = Color(0xCC101A2A), CardHi = Color(0xCC1B2A42),
     Accent = Color(0xFF68A8FF), Secondary = Color(0xFF9C7BFF), Critical = Color(0xFFFF6B7A),
     Good = Color(0xFF55D6A5), Muted = Color(0xFF8B98AD), TextPrimary = Color(0xFFF7F9FC), TextSecondary = Color(0xFFB6C0D0),
-    Accent2 = Color(0xFF9C7BFF), Glass = true, Glow = 0.6f,
+    Glass = true, Glow = 0.6f,
     BackgroundStops = listOf(Color(0xFF0A1220), Color(0xFF05070B), Color(0xFF120D24))
 )
 private val FrostedGlassPalette = DashPalette(
     Background = Color(0xFFF2F4F8), Bar = Color(0xCCFFFFFF), Card = Color(0xE6FFFFFF), CardHi = Color(0x140B1220),
     Accent = Color(0xFF2F72D6), Secondary = Color(0xFF7652E0), Critical = Color(0xFFD93A4C),
     Good = Color(0xFF15A06E), Muted = Color(0xFF646F84), TextPrimary = Color(0xFF0B1220), TextSecondary = Color(0xFF4B5567),
-    Accent2 = Color(0xFF7652E0), Line = Color(0x1A0B1220), Glass = true, Glow = 0.2f,
+    Line = Color(0x1A0B1220), Glass = true, Glow = 0.2f,
     BackgroundStops = listOf(Color(0xFFE8EEF7), Color(0xFFF5F7FA), Color(0xFFEEEAF7)), Light = true
 )
 private val SportyPalette = DashPalette(
@@ -310,14 +330,14 @@ private val FloatingPalette = DashPalette(
     Background = Color(0xFF06080D), Bar = Color.Transparent, Card = Color(0xFF141A24), CardHi = Color(0xFF1F2733),
     Accent = Color(0xFF7CC4FF), Secondary = Color(0xFFFFB86B), Critical = Color(0xFFFF6B6B),
     Good = Color(0xFF5EE3A1), Muted = Color(0xFF8A94A6), TextPrimary = Color(0xFFF5F7FA), TextSecondary = Color(0xFFB4BCC8),
-    Accent2 = Color(0xFFB38CFF), Glow = 0.5f, Bare = true,
+    Glow = 0.5f, Bare = true,
     BackgroundStops = listOf(Color(0xFF0C1424), Color(0xFF06080D), Color(0xFF0E0B1C))
 )
 private val FloatingLightPalette = DashPalette(
     Background = Color(0xFFF4F6FA), Bar = Color.Transparent, Card = Color.White, CardHi = Color(0xFFE8ECF2),
     Accent = Color(0xFF1C7FD6), Secondary = Color(0xFFD9791A), Critical = Color(0xFFE04848),
     Good = Color(0xFF17A165), Muted = Color(0xFF646E80), TextPrimary = Color(0xFF0E141F), TextSecondary = Color(0xFF4E5868),
-    Accent2 = Color(0xFF7B55E0), Line = Color.Black.copy(alpha = 0.08f), Glow = 0.15f, Bare = true,
+    Line = Color.Black.copy(alpha = 0.08f), Glow = 0.15f, Bare = true,
     BackgroundStops = listOf(Color(0xFFE6EEFA), Color(0xFFF6F8FB), Color(0xFFEFEAFA)), Light = true
 )
 // Skins: Card / CardHi only colour dialogs, menus and buttons; tiles are bare.
@@ -464,7 +484,7 @@ private val CyberSportPalette = DashPalette(
     Good = Color(0xFF3DDC84), Muted = Color(0xFF8E8791), TextPrimary = Color(0xFFF7F3F6), TextSecondary = Color(0xFFBDB3BC),
     Accent2 = Color(0xFFFF4FD8), Line = Color(0x40FF2D55), Glow = 0.9f,
     BackgroundStops = listOf(Color(0xFF16080F), Color(0xFF08070A), Color(0xFF12060E)),
-    Font = DashFont.CONDENSED, HeroWeight = FontWeight.Bold, BarStyle = DashBarStyle.CLUSTER
+    Font = DashFont.CONDENSED, HeroWeight = FontWeight.SemiBold, BarStyle = DashBarStyle.CLUSTER
 )
 private val CyberSportLightPalette = DashPalette(
     Background = Color(0xFFF6F3F5), Bar = Color.White, Card = Color.White, CardHi = Color(0xFFECE5EA),
@@ -472,7 +492,7 @@ private val CyberSportLightPalette = DashPalette(
     Good = Color(0xFF178A48), Muted = Color(0xFF6F6670), TextPrimary = Color(0xFF140E13), TextSecondary = Color(0xFF4F4650),
     Accent2 = Color(0xFFC21E9C), Line = Color.Black.copy(alpha = 0.08f), Glow = 0.2f,
     BackgroundStops = listOf(Color.White, Color(0xFFEDE8EC)), Light = true,
-    Font = DashFont.CONDENSED, HeroWeight = FontWeight.Bold, BarStyle = DashBarStyle.CLUSTER
+    Font = DashFont.CONDENSED, HeroWeight = FontWeight.SemiBold, BarStyle = DashBarStyle.CLUSTER
 )
 // Nordic minimal: graphite and ice blue, thin numerals and hairlines, no glow.
 // By day, the same calm in pale grey and slate ink.
@@ -772,6 +792,9 @@ internal fun paletteFor(mode: DashThemeMode, light: Boolean): DashPalette = when
     // Open: Floating's page, with every widget redrawn frameless (TileContent).
     DashThemeMode.OPEN -> (if (light) FloatingLightPalette else FloatingPalette).copy(Open = true)
     DashThemeMode.HEADS_UP -> if (light) HeadsUpLightPalette else HeadsUpPalette
+    DashThemeMode.SNOW_NIGHT -> if (light) SnowNightLightPalette else SnowNightPalette
+    DashThemeMode.GARLAND -> if (light) GarlandLightPalette else GarlandPalette
+    DashThemeMode.KNIT -> if (light) KnitLightPalette else KnitPalette
 }
 
 /**
@@ -865,6 +888,9 @@ object DashColors {
     val Accent get() = current.Accent
     /** [Accent] for words: reads at 4.5:1 on the page ([DashPalette.AccentInk]). */
     val AccentInk get() = current.AccentInk
+    /** [Good] and [Critical] for words rather than fills. */
+    val GoodInk get() = current.GoodInk
+    val CriticalInk get() = current.CriticalInk
     val Accent2 get() = current.Accent2
     val Secondary get() = current.Secondary
     /** Amber, in every theme: the tachometer, and readings warming up or running low. */
@@ -886,6 +912,7 @@ object DashColors {
     val Original get() = current.Original
     val Bare get() = current.Bare
     val Open get() = current.Open
+    val Festive get() = current.Festive
     val BackgroundStops get() = current.BackgroundStops
     val Skin get() = current.Skin
     val Light get() = current.Light

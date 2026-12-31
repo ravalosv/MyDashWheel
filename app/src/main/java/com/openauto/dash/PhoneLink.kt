@@ -60,6 +60,7 @@ import com.openauto.dash.link.RegistrationReader
 import com.openauto.dash.link.RescueCommand
 import com.openauto.dash.link.RescueResult
 import com.openauto.dash.link.TextSent
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -374,12 +375,27 @@ object PhoneLink {
                 try {
                     // Refused while the link is up: a message JSON can't hold (a NaN) or too big; which one, for the log (#118).
                     if (!link.sendOrClose(message) && session === link) DebugLog.note(app, "Phone link: ${message::class.simpleName} not sent")
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Not only IOException (sealing can throw too): this writer serves every link to come.
+                    Log.w(TAG, "outbox writer: ${message::class.simpleName} dropped", e)
+                    link.close()
                 } finally {
                     sending = null
                 }
             }
         }
-        scope.launch { run(app) }
+        scope.launch {
+            guardedLoop(RETRY_MS, RETRY_MAX_MS, onFailure = { failures, e ->
+                Log.w(TAG, "phone link loop failed ($failures in a row)", e)
+                DebugLog.note(app, "Phone link loop failed: ${e.javaClass.simpleName} ${e.message.orEmpty()}".trim())
+                session?.close()
+                session = null
+                // Else the tile said Connected for good, and nothing dialled again.
+                refreshIdleState()
+            }) { run(app) }
+        }
     }
 
     /** A fresh pairing code to show; replaces any previous one. */
@@ -580,8 +596,7 @@ object PhoneLink {
     }
 
     /** Waits between tries: 10 s, then doubling while nobody answers, up to 2 min. */
-    internal fun retryDelay(misses: Int): Long =
-        if (misses <= 1) RETRY_MS else (RETRY_MS shl (misses - 1).coerceAtMost(4)).coerceAtMost(RETRY_MAX_MS)
+    internal fun retryDelay(misses: Int): Long = Backoff.doubling(RETRY_MS, RETRY_MAX_MS, misses)
 
     /**
      * Tries each pairing on the phone at [gateway] until one links (and that link has ended).
@@ -622,9 +637,9 @@ object PhoneLink {
             note("$what: phone does not know this code")
             return Attempt.REFUSED
         } catch (e: IOException) {
-            // Refused: the phone is there but nothing listens on the port, so the companion is not sharing.
+            // Refused: nothing listens on the port. The gateway may be a home router, not a phone (#239): don't claim one.
             if (e is java.net.ConnectException && e.message.orEmpty().contains("ECONNREFUSED")) {
-                note("$what: phone found, but Dashwheel is not sharing on it: open the companion")
+                note("$what: nothing answered. Is this unit on the phone's hotspot, with sharing on in the companion?")
             } else note("$what: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
             return Attempt.UNREACHABLE
         } catch (e: Exception) {
@@ -652,6 +667,10 @@ object PhoneLink {
             bondedPhones(adapter)
         } catch (e: SecurityException) {
             note("Bluetooth: not allowed on this unit")
+            return Reach.UNAVAILABLE
+        } catch (e: RuntimeException) {
+            // Android's Bluetooth service, half shut down, throws NPE from inside instead of listing.
+            note("Bluetooth: Android's Bluetooth service failed (${e.javaClass.simpleName})")
             return Reach.UNAVAILABLE
         }
         if (phones.isEmpty()) {
@@ -834,6 +853,14 @@ object PhoneLink {
                     "the unit left the phone's Wi-Fi${if (ownHotspotOn(context)) ", its own hotspot is on" else ""}"
                 else -> "${e.javaClass.simpleName} ${e.message.orEmpty()}".trim()
             })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Not only IOException: a crypto provider or a decoder bug ends this link, not the
+            // launcher; the loop above backs off and dials again.
+            Log.w(TAG, "link ended on an unexpected failure", e)
+            endedBy.compareAndSet(null, "${e.javaClass.simpleName} ${e.message.orEmpty()}".trim())
+            throw e
         } finally {
             DebugLog.note(context, "Phone link over $carried down after ${(SystemClock.elapsedRealtime() - upAt) / 1000} s: ${endedBy.get() ?: "closed here"} (companion $companion, $pongs pongs${if (gateway == null) ", sent ${bluetoothSent.get()} bytes" else ""})")
             idle?.stop()
@@ -918,6 +945,9 @@ object PhoneLink {
                     }
                 }
                 _state.value = PhoneLinkState.Connected(message.deviceName)
+                // The streets' looks the phone has had described since: for the World in 3D's houses.
+                WorldLooks.list.have(context) { send(com.openauto.dash.link.StreetLooksWant(it)) }
+                WorldProps.list.have(context) { send(com.openauto.dash.link.StreetPropsWant(it)) }
             }
             Ping -> send(Pong)
             is NotificationSync -> NotificationFeed.phoneSync(message.notifications)
@@ -977,6 +1007,9 @@ object PhoneLink {
             // What the phone's camera reads of the road ahead, while Road watch runs on it.
             is RoadScene -> RoadWatch.feed(message)
             is RoadSketch -> RoadWatch.feed(message)
+            is com.openauto.dash.link.StreetLooksPart -> WorldLooks.list.receive(context, message.from, message.spots.map(WorldLooks::line))
+            is com.openauto.dash.link.StreetPropsPart -> WorldProps.list.receive(context, message.from, message.props.map(WorldProps::line))
+            is com.openauto.dash.link.WallTexture -> WorldWalls.receive(context, message) { send(com.openauto.dash.link.WallTextureAck(message.id)) }
             // The phone scanned a second-screen display's code for this car.
             is DisplayPair -> DisplayLink.pair(context, message.uri)
             // A way out for a driver locked out of the screen: only from a phone paired here, never one being shown the code.

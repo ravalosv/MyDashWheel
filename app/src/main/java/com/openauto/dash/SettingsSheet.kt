@@ -105,7 +105,7 @@ internal fun SettingsSheet(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (onStepBack != null) {
-                        IconButton(onClick = onStepBack, modifier = Modifier.size(32.dp)) {
+                        IconButton(onClick = onStepBack, modifier = Modifier.size(DashSize.Touch)) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.setup_back), tint = DashColors.TextPrimary)
                         }
                         Spacer(Modifier.width(4.dp))
@@ -160,7 +160,7 @@ internal fun SettingsSheet(
             Text(
                 title,
                 color = DashColors.TextPrimary,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleLarge,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

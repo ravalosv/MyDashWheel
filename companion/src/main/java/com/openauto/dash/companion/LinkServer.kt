@@ -179,6 +179,7 @@ object LinkServer {
         bluetoothServer = null
         session?.close()
         session = null
+        started = null
         // The session's own end no longer sees itself as the current one, and skips this.
         ObdRelay.close()
         _state.value = LinkState.Off
@@ -314,6 +315,8 @@ object LinkServer {
                 }
             } catch (e: IOException) {
                 // Closed by stop(), or Bluetooth was switched off: listen again once it is back.
+                // A stack whose accept() fails at once would otherwise spin.
+                runCatching { Thread.sleep(1_000) }
             } finally {
                 runCatching { listening.close() }
                 synchronized(this) { if (bluetoothServer === listening) bluetoothServer = null }
@@ -338,6 +341,10 @@ object LinkServer {
 
     /** The last link's end as [note]d, told to the car at the next link: its log is the one testers send. */
     @Volatile private var lastEnd: String? = null
+
+    /** When [session] linked and what it heard, so a link replaced before it saw its own end (phone asleep meanwhile) is told too. */
+    private class Started(val label: String, val at: Long) { @Volatile var heard = 0 }
+    private var started: Started? = null
 
     private fun serve(context: Context, conn: Conn) {
         // Bluetooth has no read timeout: a guard closes a link that went quiet instead.
@@ -372,13 +379,21 @@ object LinkServer {
         val unitName = PairedUnits.nameOf(context, link.pairingId) ?: "?"
         // Published under the lock, so a stop() during the handshake is never missed.
         val replaced: LinkSession?
+        val mine = Started(conn.label, System.currentTimeMillis())
         synchronized(this) {
             if (!running) {
                 link.close()
                 return
             }
             replaced = session
+            val old = started
             session = link
+            started = mine
+            // The replaced link's own end is skipped below (no longer the session): told here, before the Hello carries it.
+            if (replaced != null && old != null) {
+                lastEnd = "${old.label}: link replaced after ${(mine.at - old.at) / 1000} s, its end never seen here, heard ${old.heard} messages"
+                note(lastEnd.orEmpty())
+            }
             _state.value = LinkState.Connected(unitName)
             note("${conn.label}: linked")
         }
@@ -396,8 +411,8 @@ object LinkServer {
         PhoneLists.linked()
         PhoneMedia.linked(context)
         PhoneBatteryWatch.current(context)?.let(::send)
-        val linkedAt = System.currentTimeMillis()
-        var ended = "replaced or closed here"
+        val linkedAt = mine.at
+        var ended = "closed here"
         // What got through from the car: bytes without whole messages is a link losing some on the way (#118).
         var heard = 0
         val bytesAtLink = guard?.bytesHeard
@@ -406,6 +421,7 @@ object LinkServer {
                 val received = link.receive()
                 guard?.kick()
                 heard++
+                mine.heard = heard
                 val message = received ?: continue
                 // One message that can't be handled is skipped, rather than ending the app.
                 try {
@@ -427,6 +443,7 @@ object LinkServer {
                     lastEnd = "${conn.label}: link ended after ${(System.currentTimeMillis() - linkedAt) / 1000} s: $ended, heard $heard messages$bytes"
                     note(lastEnd.orEmpty())
                     session = null
+                    started = null
                     if (running) _state.value = LinkState.Waiting
                     // No head unit to relay to: the OBD adapter is let go for the next start.
                     ObdRelay.close()
@@ -460,7 +477,11 @@ object LinkServer {
             is ParkingTimer -> ParkingReminder.update(context, message)
             is CarLog -> send(CarLogAck(message.id, CarLogStore.receive(context, message)))
             is CarLookAck -> CarLookSender.acked(message)
+            is com.openauto.dash.link.WallTextureAck -> WallTextures.acked(message)
+            is com.openauto.dash.link.StreetLooksWant -> StreetLooks.sendAfter(context, message.have)
+            is com.openauto.dash.link.StreetPropsWant -> StreetProps.sendAfter(context, message.have)
             is com.openauto.dash.link.OwnCarBack -> OwnCarPicture.receive(context, message.png)
+            is com.openauto.dash.link.MapboxToken -> MapboxTokenStore.receive(context, message.token)
             is DriveSync -> DriveJournal.sync(context, message.drives)
             is DriveReport -> DriveJournal.update(context, message.drive)
             is TypeResult -> CarKeyboard.answered(message)
@@ -470,7 +491,7 @@ object LinkServer {
             }
             is PointerAccess -> CarTouchpad.answered(message)
             is RescueResult -> CarRescue.answered(message)
-            is PhotoAnswer -> PhotoQuestions.answered(message)
+            is PhotoAnswer -> if (message.kind == com.openauto.dash.link.PhotoQuestion.BUILDINGS) StreetLooks.answered(message) else PhotoQuestions.answered(message)
             ObdOpen -> ObdRelay.open(context)
             ObdClose -> ObdRelay.close()
             is ObdTx -> ObdRelay.write(message.data)

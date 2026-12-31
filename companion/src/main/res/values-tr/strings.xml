@@ -118,7 +118,7 @@
     <string name="car_auto_none">Bu telefonla henüz eşleştirilmiş Bluetooth cihazı yok. Önce Bluetooth\'ta aracı eşleştirin.</string>
     <string name="car_auto_permission">Companion\'ın araca bindiğinizi anlaması için Yakındaki cihazlar\'a izin verin.</string>
     <string name="status_sleeping">Araçta başlar</string>
-    <string name="status_sleeping_detail">Telefon %1$s cihazına bağlanınca paylaşım kendiliğinden başlar.</string>
+    <string name="status_sleeping_detail">Telefon %1$s cihazına bağlanınca paylaşım kendiliğinden başlar. Araçtasınız ama başlamıyor mu? “Araçta başlat”ı kapatın.</string>
     <string name="obd_relay_title">Bu telefon üzerinden OBD</string>
     <string name="obd_relay_off">Kapalı: araç kendi Bluetooth\'unu kullanır</string>
     <string name="obd_relay_ready">%1$s, araç istediğinde hazır</string>
@@ -221,6 +221,8 @@
     <string name="update_installed">Sürüm %1$s</string>
     <string name="update_auto_detail">Yeni sürümler Wi-Fi\'da kendiliğinden indirilir.</string>
     <string name="update_checking">Güncellemeler kontrol ediliyor…</string>
+    <string name="update_beta">Beta güncellemeleri</string>
+    <string name="update_beta_detail">Yeni sürümler derlenir derlenmez, herkese ulaşmadan önce</string>
     <string name="update_checked_at">Güncel. Kontrol saati: %1$s.</string>
     <string name="update_check_failed">Kontrol edilemedi. Telefon çevrimiçi mi?</string>
     <string name="update_allow_installs">Bu uygulamadan yüklemeye izin verin, sonra Yükle\'ye yeniden dokunun.</string>

@@ -24,7 +24,8 @@ import kotlin.math.abs
  * goes to [NavHandoff], so the second screen's shadow route ([ShadowRoute])
  * follows a trip typed into Waze, not only one started from Dashwheel.
  *
- * Only while Waze runs and a second screen is linked, and only with root (the
+ * Only while Waze runs and something shows the shadow route (a second screen, the map under the
+ * dashboard, the World in 3D: [ShadowRoute.mapsShown]), and only with root (the
  * GitHub edition). A place counts once chosen while Waze runs: an old trip
  * left in the files is not taken for the one under way.
  */
@@ -43,22 +44,28 @@ internal object WazeDestination {
         if (!Edition.full) return
         val app = context.applicationContext
         scope.launch {
-            combine(NavDirections.running, DisplayLink.state) { running, link ->
-                running == NavHandoff.WAZE && link is DisplayLinkState.Connected
+            // Since Waze was first seen running, not since something showed the route: a trip chosen before
+            // the World in 3D came up is still the one under way.
+            var wazeSince = 0L
+            combine(NavDirections.running, DisplayLink.state, ShadowRoute.mapsShown) { running, link, maps ->
+                val waze = running == NavHandoff.WAZE
+                if (!waze) { wazeSince = 0L; taken = null } else if (wazeSince == 0L) wazeSince = System.currentTimeMillis()
+                waze && (link is DisplayLinkState.Connected || maps > 0)
             }
                 .distinctUntilChanged()
-                .collectLatest { on -> if (on) watch(app) }
+                .collectLatest { on -> if (on) watch(app, wazeSince - EARLY_MS) }
         }
     }
 
-    private suspend fun watch(context: Context) {
+    /** The place last handed off in this run of Waze: not handed again when the watch starts again (the tile came back). */
+    private var taken: Read? = null
+
+    private suspend fun watch(context: Context, since: Long) {
         if (!withContext(Dispatchers.IO) { SystemInstaller.isRootAvailable() }) return
-        val since = System.currentTimeMillis() - EARLY_MS
         var sessionAtStart: Read? = null
         var firstRead = true
         var dbStamp: String? = null
         var recent: Read? = null
-        var taken: Read? = null
         while (true) {
             val files = withContext(Dispatchers.IO) {
                 runCatching { readFiles(context, dbStamp) }.onFailure { Log.w(TAG, "can't read Waze's files: ${it.message}") }.getOrNull()
@@ -75,9 +82,10 @@ internal object WazeDestination {
                     Log.i(TAG, "Waze's trip at start: $sessionAtStart")
                 }
                 val found = pick(recent, files.session, sessionAtStart, since)
-                if (found != null && (taken == null || !samePlace(found, taken))) {
+                if (found != null && taken?.let { samePlace(found, it) } != true) {
                     taken = found
                     Log.i(TAG, "Waze is going to $found")
+                    NavDirections.wazeSent()
                     NavHandoff.fromApp(found.name, found.lat, found.lng)
                 }
             }

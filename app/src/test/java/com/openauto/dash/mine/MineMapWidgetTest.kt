@@ -8,7 +8,7 @@ import com.openauto.dash.WidgetCategory
 import com.openauto.dash.minSize
 import com.openauto.dash.offered
 import com.openauto.dash.standsIn
-import com.openauto.dash.valhallaRoute
+import com.openauto.dash.drivingRoute
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -17,7 +17,7 @@ import org.junit.Test
 class MineMapWidgetTest {
     @Test
     fun navigationUsesTheRouterOfTheWidgetThatStartedIt() {
-        assertEquals(::valhallaRoute, mapRouter(false))
+        assertEquals(::drivingRoute, mapRouter(false))
         assertEquals(::mineValhallaRoute, mapRouter(true))
     }
 

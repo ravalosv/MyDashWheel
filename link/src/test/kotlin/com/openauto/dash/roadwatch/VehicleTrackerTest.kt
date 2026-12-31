@@ -77,4 +77,25 @@ class VehicleTrackerTest {
         val seen = t.update(listOf(car(0.506f, w = 0.012f)), 100)
         assertEquals(1, seen.size)
     }
+
+    @Test
+    fun aCarThatLeftDoesNotLendItsNumberToTheOneBesideIt() {
+        val t = VehicleTracker()
+        // At 6 frames a second: a car seen, then gone, and another one a little under its width aside.
+        var seen: List<Detection> = emptyList()
+        for (i in 0..4) seen = t.update(listOf(car(0.30f, y = 0.5f, w = 0.04f)), i * 166L)
+        val first = seen.single().id
+        for (i in 5..7) seen = t.update(listOf(car(0.335f, y = 0.5f, w = 0.04f)), i * 166L)
+        // (The one that left is kept a while, not seen: the one seen is a new number.)
+        assertTrue(seen.filter { it.fresh }.none { it.id == first })
+    }
+
+    @Test
+    fun aCarAlsoNamedATruckInTheSameBoxIsOneVehicle() {
+        val t = VehicleTracker()
+        var seen: List<Detection> = emptyList()
+        for (i in 0..4) seen = t.update(listOf(car(0.5f, score = 0.73f), car(0.5f, score = 0.6f, kind = VehicleKind.TRUCK)), i * 100L)
+        assertEquals(1, seen.size)
+        assertEquals(VehicleKind.CAR, seen.single().kind)
+    }
 }

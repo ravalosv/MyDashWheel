@@ -5,7 +5,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.hypot
 
 class RoadMapTest {
     private val lat = 48.0
@@ -30,14 +32,100 @@ class RoadMapTest {
     private fun around(bearing: Float?, east: Double = 1.0) = map.around(lat, lon + east * unit * 360, bearing)
 
     @Test
+    fun turningOffItsRoadTheWorldTurnsWithTheCar() {
+        // The road runs north. Heading nearly along it the world is the road's; turning away, it follows the car 15 degrees behind.
+        assertEquals(0.0, around(10f)!!.frameDeg, 0.5)
+        assertEquals(20.0, around(35f)!!.frameDeg, 0.5)
+        assertEquals(-20.0, around(325f)!!.frameDeg, 0.5)
+        // Half way round, along no road near: the one it is on still, the world turned with the car.
+        assertEquals(45.0, around(60f)!!.frameDeg, 0.5)
+        // And the road is drawn leaving to the left of a car turned right of it.
+        assertTrue(around(35f)!!.bendAt(30f) < -5f)
+    }
+
+    @Test
+    fun atAJunctionTheRoadAheadIsTheOneTheCarTakes() {
+        // 35 m up the road: the side road leaves to the right 25 m on.
+        fun at(bearing: Float, turnTo: Int = 0) = map.around(lat + 35.0 / 111_320.0, lon, bearing, turnTo = turnTo)!!
+        // Straight on, no indicator: the road carries on north. Indicating left, where no road leaves: the same.
+        assertEquals(0f, at(0f).bendAt(40f), 0.5f)
+        assertEquals(0f, at(0f, turnTo = -1).bendAt(40f), 0.5f)
+        // Indicating right, the road ahead turns into the side road; and the road left goes on beside it.
+        val right = at(0f, turnTo = 1)
+        assertTrue(right.path.chunked(2).any { (x, z) -> x > 30f && abs(z - 25f) < 2f })
+        assertTrue(right.roads.any { r -> r.line.chunked(2).any { (x, z) -> abs(x) < 1f && z > 60f } })
+        // Heading well right of its road, the car is turning into it, with no indicator's word.
+        assertTrue(at(30f).path.chunked(2).any { (x, _) -> x > 40f })
+    }
+
+    @Test
     fun theRoadAheadFollowsTheBendOntoTheNextRoad() {
         val s = assertNotNullAnd(around(0f))
         // From the car, on the road's middle whatever the GPS says across it.
         assertEquals(listOf(0f, 0f), s.path.take(2))
-        assertEquals(0f, s.path[2], 0.2f)
-        assertEquals(100f, s.path[3], 0.2f)
+        // Its origin on the road's middle (the GPS a metre east of it), heading north.
+        assertEquals(lon, s.originLon, 1e-7)
+        assertEquals(0.0, s.frameDeg, 0.01)
+        // Round the corner where the next road starts (0, 100), straight before it.
+        val points = s.path.chunked(2)
+        assertTrue(points.any { (x, z) -> hypot(x, z - 100f) < 2.5f })
+        assertTrue(points.filter { it[1] < 80f }.all { abs(it[0]) < 0.05f })
+        assertTrue(points.size > 10)
         assertEquals(40f, s.path[s.path.size - 2], 0.2f)
         assertEquals(200f, s.path.last(), 0.2f)
+    }
+
+    @Test
+    fun nearTheCarTheRoadFollowsTheCurveTheCarDrives() {
+        // The map straight on; the car turning right on a 50 m radius.
+        val s = Surroundings(path = listOf(0f, 0f, 0f, 100f), halfWidth = 3f).turning(1f / 50f + 0.002f)
+        // Near: on the car's own arc.
+        assertEquals(50f - Math.sqrt(2500.0 - 25.0).toFloat(), s.bendAt(5f), 0.1f)
+        // Further on, the map's line again.
+        assertEquals(0f, s.bendAt(40f), 0.05f)
+        assertEquals(100f, s.path.last(), 0f)
+        // Going straight: the map as it is.
+        val straight = Surroundings(path = listOf(0f, 0f, 0f, 100f))
+        assertEquals(straight, straight.turning(0.003f))
+    }
+
+    @Test
+    fun onABendTheRoadCurvesAndTheCarHeadsAlongIt() {
+        // The map's points 50 m apart round a bend to the right, as on a country lane: its middle through them, smooth.
+        val lane = RoadMap(listOf(MapRoad(xs(0.0, 0.0, 15.0, 50.0), ys(-50.0, 0.0, 45.0, 75.0), 2f)), emptyList())
+        val s = assertNotNullAnd(lane.around(lat, lon, 0f))
+        // Heading along the curve at the car, between the stretch behind and the one ahead: the road ahead already bends right.
+        assertTrue(s.path.chunked(2).first { it[1] > 15f }[0] > 0.5f)
+        // No corner: each step turns a little.
+        val dirs = s.path.chunked(2).zipWithNext().map { (a, b) -> Math.atan2((b[0] - a[0]).toDouble(), (b[1] - a[1]).toDouble()) }
+        assertTrue(dirs.zipWithNext().all { (a, b) -> abs(b - a) < 0.35 })
+        // And still to the map's last point (turned with the car, the same distance off).
+        assertEquals(hypot(50f, 75f), hypot(s.path[s.path.size - 2], s.path.last()), 0.3f)
+    }
+
+    @Test
+    fun propsAndTreesOverAParkStandWhereTheyAreButNotOnTheHouse() {
+        // A lamp 5 m right of the road 20 m on, a bench behind the car: out; a park over the house, right of the road.
+        val lamp = Props.Point(Props.LAMP, lat + 20.0 / 111_320, lon + 5.0 * unit * 360, turnDeg = 270.0)
+        val bench = Props.Point(Props.BENCH, lat - 40.0 / 111_320, lon)
+        val park = MapGreen(xs(5.0, 40.0, 40.0, 5.0), ys(25.0, 25.0, 60.0, 60.0), wood = false)
+        val withPark = RoadMap(map.roads, map.buildings, listOf(park))
+        val s = assertNotNullAnd(withPark.around(lat, lon + unit * 360, 0f, props = listOf(lamp, bench)))
+        val l = s.props.single { it.kind == Props.LAMP }
+        assertEquals(5f, l.x, 0.3f)
+        assertEquals(20f, l.z, 0.3f)
+        // Facing the road: west, a quarter turn left of the road's north.
+        assertEquals(270f, l.turn, 0.5f)
+        assertTrue(s.props.none { it.kind == Props.BENCH })
+        val trees = s.props.filter { it.kind == Props.TREE }
+        assertTrue(trees.size in 2..12)
+        // None on the side road crossing the park's far end at 60 m, nor within 2 m of its edge.
+        assertTrue(trees.none { it.z > 56f })
+        assertTrue(trees.all { it.x in 4f..41f && it.z in 24f..61f })
+        // None on the house (10..20 right, 30..40 on), nor within 2 m of it.
+        assertTrue(trees.none { it.x in 8f..22f && it.z in 28f..42f })
+        // The same trees frame after frame.
+        assertEquals(trees, withPark.around(lat, lon + unit * 360, 0f)!!.props)
     }
 
     @Test

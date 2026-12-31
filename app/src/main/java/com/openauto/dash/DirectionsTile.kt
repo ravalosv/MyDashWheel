@@ -115,18 +115,23 @@ internal fun navAppName(pkg: String): String = if (pkg == NavHandoff.WAZE) "Waze
 
 /**
  * Asked after a tap on the dashboard's own guidance, on any tile or banner
- * ([InAppNav.askToStop]): the one way to stop it from a page without the map tile.
+ * ([InAppNav.askToStop]), or on the World in 3D's stop button, whichever app guides.
  */
 @Composable
 internal fun StopGuidancePrompt() {
     val asked by InAppNav.askStop.collectAsState()
     if (!asked) return
+    val context = LocalContext.current
     ConfirmDialog(
         title = stringResource(R.string.info_map_stop_title),
         body = stringResource(R.string.info_map_stop_body),
         action = stringResource(R.string.info_map_stop),
-        onConfirm = { InAppNav.answerStop(true) },
-        onDismiss = { InAppNav.answerStop(false) }
+        onConfirm = {
+            InAppNav.asked()
+            // Not to be stopped from here (Waze without root): the app itself, to stop it there.
+            if (!NavDirections.endNavigation(context)) openNavigationApp(context, NavDirections.state.value)
+        },
+        onDismiss = { InAppNav.asked() }
     )
 }
 
@@ -170,8 +175,7 @@ internal fun DirectionsCard(
                     Text(
                         stringResource(R.string.info_directions_title),
                         color = DashColors.AccentInk,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.5.sp,
+                        fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.labelMedium
                     )
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -242,7 +246,7 @@ internal fun DirectionsCard(
                                             color = if (glow > 0f) Color.Unspecified else DashColors.TextPrimary,
                                             fontSize = 44.sp,
                                             lineHeight = 44.sp,
-                                            fontWeight = FontWeight.ExtraBold,
+                                            fontWeight = FontWeight.SemiBold,
                                             letterSpacing = (-0.05).em,
                                             maxLines = 1,
                                             style = TextStyle(
@@ -255,10 +259,9 @@ internal fun DirectionsCard(
                                         if (unit.isNotEmpty()) {
                                             Spacer(Modifier.width(6.dp))
                                             Text(
-                                                text = unit.uppercase(),
+                                                text = unit,
                                                 color = DashColors.TextSecondary,
-                                                fontWeight = FontWeight.SemiBold,
-                                                letterSpacing = 0.2.em,
+                                                fontWeight = FontWeight.Medium,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 modifier = Modifier.padding(bottom = 8.dp)
                                             )
@@ -343,7 +346,6 @@ private fun DirectionsIdleClock() {
             Text(
                 dateFmt.format(now).replaceFirstChar { it.titlecase(locale) },
                 color = DashColors.TextSecondary,
-                letterSpacing = 1.sp,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -554,7 +556,7 @@ internal fun DirectionsBanner(nav: NavState, modifier: Modifier = Modifier) {
                     Text(
                         text = nav.distance,
                         color = DashColors.TextPrimary,
-                        fontWeight = FontWeight.ExtraBold,
+                        fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.titleLarge,
                         maxLines = 1
                     )
@@ -567,7 +569,7 @@ internal fun DirectionsBanner(nav: NavState, modifier: Modifier = Modifier) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(bottom = 3.dp)
+                    modifier = Modifier.padding(bottom = 4.dp)
                 )
             }
             if (nav.eta.isNotEmpty()) {

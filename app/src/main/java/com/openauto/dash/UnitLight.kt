@@ -59,7 +59,8 @@ object UnitLight {
     private const val KEY_NIGHT = "night"
     private const val KEY_FOLLOW = "follow"
     const val MAX = 255
-    const val MIN = 5
+    // 5 %: lower and a slip of the finger blacks the screen out while driving
+    const val MIN = 13
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var started = false
@@ -88,8 +89,8 @@ object UnitLight {
         started = true
         val app = context.applicationContext
         val p = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        _day.value = p.getInt(KEY_DAY, 200)
-        _night.value = p.getInt(KEY_NIGHT, 60)
+        _day.value = p.getInt(KEY_DAY, 200).coerceIn(MIN, MAX)
+        _night.value = p.getInt(KEY_NIGHT, 60).coerceIn(MIN, MAX)
         _follow.value = p.getBoolean(KEY_FOLLOW, false)
         AutoLight.start(app)
         _dark.value = darkNow(app)
@@ -173,6 +174,8 @@ object UnitLight {
             Settings.System.putInt(cr, Settings.System.SCREEN_BRIGHTNESS, level)
         }.getOrDefault(false)
         if (direct) return checkTook(context, level)
+        // Nobody asked (the headlights did): no shell that would raise the unit's "allow USB debugging" prompt.
+        if (!fromTap && !DockShell.unattended(context)) return
         try {
             DockShell.shell(context, "settings put system screen_brightness_mode 0; settings put system screen_brightness $level")
             checkTook(context, level)
@@ -240,7 +243,7 @@ internal fun UnitLightCard(modifier: Modifier = Modifier) {
                     if (follow) (if (isNight) R.string.widgets_light_night else R.string.widgets_light_day) else R.string.widgets_light_manual,
                     level * 100 / UnitLight.MAX
                 ),
-                color = DashColors.TextSecondary, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelLarge
+                color = DashColors.TextSecondary, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge
             )
         }
     }

@@ -422,13 +422,13 @@ internal fun LaunchBarEditorDialog(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
                         )
-                        IconButton(onClick = { current = current.swap(i, i - 1) }, enabled = i > 0, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = { current = current.swap(i, i - 1) }, enabled = i > 0, modifier = Modifier.size(DashSize.Touch)) {
                             Icon(Icons.Filled.KeyboardArrowLeft, contentDescription = stringResource(R.string.apps_move_left), tint = if (i > 0) DashColors.TextSecondary else DashColors.Muted)
                         }
-                        IconButton(onClick = { current = current.swap(i, i + 1) }, enabled = i < current.lastIndex, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = { current = current.swap(i, i + 1) }, enabled = i < current.lastIndex, modifier = Modifier.size(DashSize.Touch)) {
                             Icon(Icons.Filled.KeyboardArrowRight, contentDescription = stringResource(R.string.apps_move_right), tint = if (i < current.lastIndex) DashColors.TextSecondary else DashColors.Muted)
                         }
-                        IconButton(onClick = { current = current.filterIndexed { j, _ -> j != i } }, modifier = Modifier.size(40.dp)) {
+                        IconButton(onClick = { current = current.filterIndexed { j, _ -> j != i } }, modifier = Modifier.size(DashSize.Touch)) {
                             Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.apps_remove), tint = DashColors.Warning)
                         }
                     }
@@ -683,7 +683,7 @@ internal fun AppDrawer(
                 Text(
                     text = stringResource(R.string.apps_all_apps),
                     color = DashColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.titleLarge
                 )
                 Spacer(Modifier.width(20.dp))
@@ -758,7 +758,7 @@ internal fun AppDrawer(
 @Composable
 private fun DrawerSection(title: String) {
     Text(
-        title.uppercase(),
+        title,
         color = DashColors.AccentInk,
         style = MaterialTheme.typography.labelSmall,
         modifier = Modifier.padding(start = 4.dp, top = 2.dp)

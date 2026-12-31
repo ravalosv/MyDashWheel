@@ -30,8 +30,8 @@ import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
-import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -132,7 +132,7 @@ internal fun TemplateShowroom(
                     Text(
                         stringResource(R.string.templates_pick_title),
                         color = DashColors.TextPrimary,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.headlineSmall,
                         maxLines = 1
                     )
@@ -205,8 +205,8 @@ internal fun TemplateShowroom(
                         }
                     }
                 }
-                Chevron(Icons.Filled.ChevronLeft, stringResource(R.string.templates_previous), Modifier.align(Alignment.CenterStart)) { tap(); step(-1) }
-                Chevron(Icons.Filled.ChevronRight, stringResource(R.string.templates_next), Modifier.align(Alignment.CenterEnd)) { tap(); step(1) }
+                Chevron(Icons.AutoMirrored.Filled.KeyboardArrowLeft, stringResource(R.string.templates_previous), Modifier.align(Alignment.CenterStart)) { tap(); step(-1) }
+                Chevron(Icons.AutoMirrored.Filled.KeyboardArrowRight, stringResource(R.string.templates_next), Modifier.align(Alignment.CenterEnd)) { tap(); step(1) }
                 Spacer(Modifier.size(1.dp, homeH))
             }
             Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
@@ -241,7 +241,7 @@ internal fun TemplateShowroom(
                             if (onlyPage != null) stringResource(R.string.templates_fill)
                             else stringResource(R.string.templates_use, stringResource(chosen.titleRes)),
                             style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1
                         )
                     }
@@ -410,7 +410,7 @@ internal fun PagePreview(
                         modifier = Modifier
                             .offset(cellW * item.x, cellH * item.y)
                             .size(cellW * item.w, cellH * item.h)
-                            .padding(3.dp)
+                            .padding(4.dp)
                     ) {
                         if (item is DashboardItem.BuiltinWidget && item.kind in MAP_KINDS) MapPicture() else TileZoom(item.zoom) { tile(item) }
                     }
@@ -428,7 +428,7 @@ private val MAP_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP, BuiltinK
 /** A tile a preview shows by its stand-in: it would open an app, host a widget or start a 3D view. */
 internal fun DashboardItem.standsIn(): Boolean = when (this) {
     is DashboardItem.AppWindow, is DashboardItem.SystemWidget -> true
-    is DashboardItem.BuiltinWidget -> kind == BuiltinKind.MY_CAR || kind == BuiltinKind.CAR_3D || kind in MAP_KINDS
+    is DashboardItem.BuiltinWidget -> kind == BuiltinKind.MY_CAR || kind == BuiltinKind.CAR_3D || kind == BuiltinKind.WORLD_3D || kind in MAP_KINDS
     else -> false
 }
 
@@ -495,7 +495,7 @@ private fun TemplateCard(
             Text(
                 stringResource(template.titleRes),
                 color = DashColors.TextPrimary,
-                fontWeight = FontWeight.Bold,
+                fontWeight = FontWeight.SemiBold,
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis

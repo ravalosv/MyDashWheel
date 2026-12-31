@@ -49,7 +49,13 @@ data class RoadScene(
      * A traffic light ahead shows green and no more than one vehicle stands before the car ([RoadPicture.greenAhead]):
      * a car that stays put on it is told so (RoadWarning.GREEN_LIGHT). A car too old to know it says nothing.
      */
-    val greenAhead: Boolean = false
+    val greenAhead: Boolean = false,
+    /**
+     * A round red sign other than a limit just read (no overtaking, no entry...: a
+     * [com.openauto.dash.roadwatch.RoadSign.label]), sent for a couple of seconds after it is
+     * read, null otherwise. A car too old to know it, or a label it doesn't know, skips it.
+     */
+    val sign: String? = null
 ) : LinkMessage
 
 /**
@@ -94,6 +100,57 @@ data class KeepClip(val reason: String) : LinkMessage
 data class RoadSketch(val picture: RoadPicture) : LinkMessage
 
 /**
+ * Phone → head unit: a wall Road watch's camera saw, laid flat ([com.openauto.dash.roadwatch.WallPhoto.texture]), for
+ * the World in 3D to wear. Sent once for each wall, and again only when the camera saw it a fifth wider. [lat], [lon]:
+ * its middle; [facing]: the way it faces, degrees from north; [seen]: how many pixels wide the camera saw it; [jpeg] in
+ * base64, or empty with [like]: the id of a wall sent before whose photo is nine tenths the same, to wear instead. Answered with a [WallTextureAck]: until then the phone keeps it to send again.
+ */
+@Serializable
+@SerialName("wall_texture")
+data class WallTexture(
+    val id: String, val lat: Double, val lon: Double, val facing: Float, val widthM: Float, val heightM: Float, val seen: Int, val jpeg: String, val like: String = ""
+) : LinkMessage
+
+/**
+ * Head unit → phone, when they connect: the car holds the first [have] of the phone's street looks for its World in
+ * 3D; the phone sends those after ([StreetLooksPart]). A phone too old to know it skips it.
+ */
+@Serializable
+@SerialName("street_looks_want")
+data class StreetLooksWant(val have: Int) : LinkMessage
+
+/**
+ * Phone → head unit: what streets driven look like, as Road watch had them described ([BuildingLook] about a spot),
+ * for the World in 3D's houses. [from]: the place of the first of [spots] among all the phone holds; the car takes a
+ * part that follows what it holds, starts again with one from 0, and leaves any other.
+ */
+@Serializable
+@SerialName("street_looks")
+data class StreetLooksPart(val from: Int, val spots: List<LookSpot>) : LinkMessage
+
+@Serializable
+data class LookSpot(val lat: Double, val lon: Double, val look: BuildingLook)
+
+/** Head unit → phone, when they connect: as [StreetLooksWant], for the walls, fences, hedges and lamps Gemini saw ([StreetPropsPart]). */
+@Serializable
+@SerialName("street_props_want")
+data class StreetPropsWant(val have: Int) : LinkMessage
+
+/** Phone → head unit: as [StreetLooksPart], what Gemini saw standing along streets driven, where Road watch placed each. */
+@Serializable
+@SerialName("street_props")
+data class StreetPropsPart(val from: Int, val props: List<PropSpot>) : LinkMessage
+
+/** A [kind] (com.openauto.dash.roadwatch.Props' names) at ([lat], [lon]); a wall, fence or hedge runs [lenM] heading [turnDeg] from north, in [colour] (RGB, 0 not said). */
+@Serializable
+data class PropSpot(val kind: String, val lat: Double, val lon: Double, val turnDeg: Double = 0.0, val lenM: Double = 0.0, val colour: Int = 0)
+
+/** Head unit → phone: the [WallTexture] [id] is kept (or was no better than the one held). */
+@Serializable
+@SerialName("wall_texture_ack")
+data class WallTextureAck(val id: String) : LinkMessage
+
+/**
  * Head unit → phone, when the phone starts watching the road: the driver's own
  * car from behind (its car pack's picture, a small PNG, base64), for the
  * phone's 3D road to show in place of its drawn car.
@@ -101,3 +158,11 @@ data class RoadSketch(val picture: RoadPicture) : LinkMessage
 @Serializable
 @SerialName("own_car_back")
 data class OwnCarBack(val png: String) : LinkMessage
+
+/**
+ * Head unit → phone, when the phone starts watching the road: the driver's
+ * Mapbox token (Your API keys), for Road watch's 3D map to draw Mapbox's map.
+ */
+@Serializable
+@SerialName("mapbox_token")
+data class MapboxToken(val token: String) : LinkMessage

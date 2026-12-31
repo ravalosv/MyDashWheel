@@ -22,6 +22,7 @@ Each item below is sent only when you use the feature, and only to the service n
 | Feature | What is sent | To whom |
 |---|---|---|
 | Map and routes | The area you look at (tile requests), and the start and end of a route you ask for | OpenFreeMap (`tiles.openfreemap.org`) for the map style and tiles; Valhalla at `valhalla1.openstreetmap.de` for routing. Either can be replaced by a server you set in Settings, System, Map and route servers |
+| World in 3D tile (experimental, off by default) | The area around the car (map, terrain and aerial photo requests) | OpenFreeMap (`tiles.openfreemap.org`), the French mapping agency IGN (`data.geopf.fr`, in France) and the terrain tiles on Amazon S3 (`s3.amazonaws.com`) |
 | Place search and address lookup | The text you type, and your position for reverse geocoding | Nominatim (`nominatim.openstreetmap.org`) |
 | Weather | Your position | Open-Meteo (`api.open-meteo.com`) |
 | Weather alerts | Your country, found from your position through Nominatim | MeteoAlarm (`feeds.meteoalarm.org`) |
@@ -29,6 +30,7 @@ Each item below is sent only when you use the feature, and only to the service n
 | Speed limits and speed cameras | The area around you, or a country's code when you ask to keep its cameras on the unit | Overpass (`overpass-api.de`), OpenStreetMap data |
 | Car brand logo | The brand name of your car | GitHub raw content (`raw.githubusercontent.com`, the open car-logos dataset) |
 | AI mechanic, car questions, Gemini Live and the "my car" photo features | Only when you add your own Google Gemini API key: fault codes, car readings, the text of your question, pictures of your car you choose to send, and, in Gemini Live, your voice while the panel is open | Google Gemini API (`generativelanguage.googleapis.com`). Google's terms and privacy policy apply to this data. A connectivity probe to `www.gstatic.com` precedes these calls; it carries nothing |
+| Street descriptions for the World in 3D tile | Only when you add a key for the service you pick: while the phone's Road watch runs, photos of the road ahead taken by its camera, without your position | The service you pick in the AI settings: Google Gemini API, Anthropic Claude API (`api.anthropic.com`), or a server you name. Its terms and privacy policy apply |
 | Companion: "Open in Maps" | A destination, handed to the Google Maps app on your phone | Your phone's map app |
 
 Dashwheel does not send your OBD readings, your drive log, your fuel log, your notifications or your contacts to any of these services, except where the table says so for the Gemini features you turn on yourself.
@@ -45,6 +47,7 @@ When you pair the Companion with the car, the two apps talk over the phone's hot
 - your phone's GPS position, for a head unit with a poor GPS
 - an "On my way" text message, sent from your phone when you ask for it on the car's screen
 - your phone's battery level, and parking reminders
+- photos of the building walls Road watch drives past, for the car's 3D landscape, while Experimental features are on in the car
 
 None of this reaches the internet. It goes from your phone to your head unit and is shown there.
 

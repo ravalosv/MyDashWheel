@@ -13,6 +13,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 
 /*
  * Per-tile designs. Every built-in widget can be drawn in any [WidgetDesign]:
@@ -110,9 +111,9 @@ enum class WidgetDesign(
     DESK_CALENDAR(R.string.design_desk_calendar, R.string.design_desk_calendar_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.CALENDAR)),
     CARD_STACK(R.string.design_card_stack, R.string.design_card_stack_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.NOTIFICATIONS, BuiltinKind.CALENDAR, BuiltinKind.QUICK_DIAL, BuiltinKind.HOME_WORK, BuiltinKind.SHARE_ETA, BuiltinKind.BT_DEVICES, BuiltinKind.NOW)),
     FACES(R.string.design_faces, R.string.design_faces_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.QUICK_DIAL)),
-    BADGE(R.string.design_badge, R.string.design_badge_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.NOTIFICATIONS, BuiltinKind.RADIOS, BuiltinKind.SPEED_CAMERAS, BuiltinKind.RADIO_PRESETS, BuiltinKind.HOME_WORK, BuiltinKind.SHARE_ETA, BuiltinKind.VOICE_NOTES, BuiltinKind.QUICK_SWITCHES, BuiltinKind.WIFI_NETWORKS, BuiltinKind.BT_DEVICES, BuiltinKind.PARKING_TIMER)),
+    BADGE(R.string.design_badge, R.string.design_badge_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.NOTIFICATIONS, BuiltinKind.RADIOS, BuiltinKind.SPEED_CAMERAS, BuiltinKind.RADIO_PRESETS, BuiltinKind.WEB_RADIO, BuiltinKind.HOME_WORK, BuiltinKind.SHARE_ETA, BuiltinKind.VOICE_NOTES, BuiltinKind.QUICK_SWITCHES, BuiltinKind.WIFI_NETWORKS, BuiltinKind.BT_DEVICES, BuiltinKind.PARKING_TIMER)),
     VINYL(R.string.design_vinyl, R.string.design_vinyl_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.MEDIA)),
-    CASSETTE(R.string.design_cassette, R.string.design_cassette_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.MEDIA, BuiltinKind.RADIO_PRESETS, BuiltinKind.VOICE_NOTES)),
+    CASSETTE(R.string.design_cassette, R.string.design_cassette_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.MEDIA, BuiltinKind.RADIO_PRESETS, BuiltinKind.WEB_RADIO, BuiltinKind.VOICE_NOTES)),
     COVER_ART(R.string.design_cover_art, R.string.design_cover_art_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.MEDIA)),
     VOLUME_KNOB(R.string.design_volume_knob, R.string.design_volume_knob_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.AUDIO, BuiltinKind.SCREEN_LIGHT, BuiltinKind.UNIT_LIGHT)),
     LEVEL_METER(R.string.design_level_meter, R.string.design_level_meter_desc, null, FaceLookKind.THEME, setOf(BuiltinKind.AUDIO, BuiltinKind.GPS_STATUS, BuiltinKind.WIFI_NETWORKS)),
@@ -352,13 +353,18 @@ private val Sans = FontFamily.SansSerif
  */
 internal val LocalThemeFaceLook = androidx.compose.runtime.staticCompositionLocalOf<FaceLook?> { null }
 
+/** The theme's own look prints labels in sentence case at normal tracking; a material look (LCD, chrome…) in spaced capitals. */
+private val FaceLook.plain get() = kind == FaceLookKind.THEME || kind == FaceLookKind.OPEN
+internal fun FaceLook.label(text: String): String = if (plain) text else text.uppercase(java.util.Locale.getDefault())
+internal fun FaceLook.tracking(em: Float): androidx.compose.ui.unit.TextUnit = if (plain) androidx.compose.ui.unit.TextUnit.Unspecified else em.em
+
 internal fun faceLook(kind: FaceLookKind): FaceLook = when (kind) {
     FaceLookKind.THEME -> FaceLook(
         kind, background = null,
         ink = DashColors.TextPrimary, dim = DashColors.TextSecondary, accent = DashColors.Accent, accent2 = DashColors.Accent2,
         warn = DashColors.Warning, track = DashColors.haze(0.10f),
         fill = if (DashColors.Glass) DashColors.haze(0.07f) else DashColors.CardHi, onAccent = DashColors.OnAccent,
-        border = null, radius = 24.dp, font = Sans, numFont = Sans, numWeight = FontWeight.Bold,
+        border = null, radius = 24.dp, font = Sans, numFont = Sans, numWeight = FontWeight.SemiBold, labelWeight = FontWeight.Medium,
         glow = if (DashColors.Glow > 0f) DashColors.Accent.copy(alpha = 0.35f * DashColors.Glow) else null
     )
     FaceLookKind.OPEN -> faceLook(FaceLookKind.THEME).copy(

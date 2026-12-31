@@ -209,6 +209,17 @@ object PipAnchor {
     private val expectedGone = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
+     * The car switched off: the hidden display goes so the unit can sleep
+     * ([HiddenDisplay]), and the windows parked on it are closed by our own
+     * doing, so their tiles open them again rather than take them as closed
+     * by the user.
+     */
+    fun carStopped() {
+        expectedGone.addAll(parked)
+        HiddenDisplay.carStopped()
+    }
+
+    /**
      * The one way a window is closed: removes its stack, forgets its state, and
      * gives the dashboard its focus back when no docked window is left. Every
      * close path goes through here so they cannot drift apart.
@@ -801,8 +812,6 @@ object PipAnchor {
         }
         if (changed) Log.i(TAG, if (focusable) "dashboard takes focus again" else "dashboard declines focus while Maps is docked")
     }
-
-    private fun dashboardTaskId(context: Context): Int? = context.findActivity()?.taskId
 
     /** Raises a task; needs the normal REORDER_TASKS permission and a foreground caller, both true here. */
     private fun bringToFront(context: Context, taskId: Int?): Boolean {

@@ -190,6 +190,7 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
     // Canvas over an app (Google Maps as the wallpaper): the pages become the rail's tabs (CanvasTabs.kt).
     CanvasTabs.load(context) // returns at once after the first call
     val mapApp by CanvasTabs.mapApp.collectAsState()
+    val dashStarted by MainActivity.started.collectAsState()
     val barLists by CanvasTabs.lists.collectAsState()
     val barApps by CanvasTabs.apps.collectAsState()
     val embedAllowed = remember { EmbeddedApp.allowed(context) }
@@ -329,9 +330,11 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
     val pagerState = key(cross.row) { rememberPagerState(initialPage = cross.rowIndexOf(startPage), pageCount = { cross.row.size }) }
     val columnState = key(cross.column) { rememberPagerState(initialPage = cross.columnIndexOf(startPage), pageCount = { cross.column.size }) }
     /** The dashboard on screen, as an index into pages. */
+    // Settled, not current: current flips halfway through a swipe, and recomposing the
+    // whole dashboard (and moving app windows) there was the stutter while sliding.
     val currentPage by remember(pagerState, columnState) {
         derivedStateOf {
-            if (tabsModeState.value) tabPage else crossState.value.pageAt(pagerState.currentPage, columnState.currentPage)
+            if (tabsModeState.value) tabPage else crossState.value.pageAt(pagerState.settledPage, columnState.settledPage)
         }
     }
     SideEffect {
@@ -1039,6 +1042,8 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
         PrivilegedShell.setContext(context)
         WeatherRepo.setContext(context)
         ApiKeys.setContext(context)
+        // Routes are asked for with no map open too (Home and Work, a new route while guiding).
+        MapboxLook.load(context)
         // Shizuku's binder arrives on its own once it runs; the probe is told when it does.
         ShizukuShell.start(context)
         PrivilegedShell.probe()
@@ -1053,6 +1058,7 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
         DriveLog.start(context)
         InAppNav.resume(context)
         FuelLog.start(context)
+        LastFuel.start(context)
         SinceFill.start(context)
         FuelUsed.start(context)
         LpgTank.start(context)
@@ -1544,22 +1550,30 @@ fun AutomotiveDashboard(inSplitMode: Boolean = false) {
             // While arranging, drag the divider to trade room between the dock and
             // the pages; the dock re-measures itself, so the Maps window follows once released.
             var splitLengthPx by remember { mutableIntStateOf(1) }
+            // The pages the pagers show right now; derived, so it changes as a page peeks in or leaves, not every frame.
+            val pagesInSight by remember(pagerState, columnState) {
+                derivedStateOf {
+                    val c = crossState.value
+                    val row = pagerState.layoutInfo.visiblePagesInfo.map { it.index }
+                    // The column lives inside Home's page: it is seen only while that page is.
+                    val column = if (c.rowHome in row) columnState.layoutInfo.visiblePagesInfo.mapNotNull { c.column.getOrNull(it.index) } else emptyList()
+                    row.mapNotNull { c.row.getOrNull(it) }.toSet() + column
+                }
+            }
             /** One dashboard, by its index into pages. */
             val dashboardPage: @Composable (Int) -> Unit = { page ->
                 // The pagers keep the pages beside this one composed; their
                 // window tiles must leave the windows alone (LocalPageOnScreen),
                 // and their clocks and motion stand still until the page can be
-                // seen: as soon as the pages start sliding (LocalPageActive).
+                // seen: as soon as it peeks in (LocalPageActive).
                 // Home shows the moment of the drive, unless it is being arranged.
                 val moment = shownMoment.takeIf { page == DashboardStore.CENTER && !editing }
                 CompositionLocalProvider(
                     LocalPageOnScreen provides (page == currentPage),
-                    // Only the pages a swipe can bring on screen wake: the row's for a sideways one, the column's for an up/down one.
-                    LocalPageActive provides (
-                        page == currentPage ||
-                            (page in cross.row && pagerState.isScrollInProgress) ||
-                            (page in cross.column && columnState.isScrollInProgress)
-                        )
+                    // Only the pages in sight wake: waking the whole row as a swipe began (maps uncapped,
+                    // clocks and polls restarted, the far side's too) was a hitch in its first frames.
+                    // Nor behind a fullscreen app: the tiles' polls (shell, Bluetooth, Wi-Fi) ran on for the whole drive.
+                    LocalPageActive provides (dashStarted && (page == currentPage || page in pagesInSight))
                 ) {
                 Box(Modifier.fillMaxSize()) {
                 DashboardPage(
@@ -2703,9 +2717,9 @@ internal fun ConfirmDialog(title: String, body: String, action: String, onConfir
 private fun DashboardItem.isClock(): Boolean =
     this is DashboardItem.BuiltinWidget && (kind == BuiltinKind.CLOCK || kind == BuiltinKind.MINE_CLOCK_DATE) // MINE: #56
 
-/** A tile the app inside takes every touch of: Maps inside, or an app window. */
+/** A tile that takes every swipe over it: Maps inside, an app window, Dashwheel's own map, or the World in 3D. */
 private fun DashboardItem.runsAnApp(): Boolean =
-    this is DashboardItem.AppWindow || (this is DashboardItem.BuiltinWidget && kind == BuiltinKind.MAPS_INSIDE)
+    this is DashboardItem.AppWindow || (this is DashboardItem.BuiltinWidget && (kind == BuiltinKind.MAPS_INSIDE || kind == BuiltinKind.NAVMAP || kind == BuiltinKind.WORLD_3D))
 
 /**
  * Thin strips along the pages' edges that turn the page when swiped across:

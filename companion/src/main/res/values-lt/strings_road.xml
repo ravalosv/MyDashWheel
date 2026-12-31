@@ -26,12 +26,14 @@
     <string name="road_dim">Pritemdyti</string>
     <string name="road_view_drawn">Piešinys</string>
     <string name="road_test_desk">Išbandyti prie stalo</string>
-    <string name="road_test_hint">Išbandyti be automobilio: laikykite telefoną gulsčiai ir užpildykite jo vaizdą kelio vaizdo įrašu ekrane arba pasirinkite vaizdo failą. Laikoma, kad automobilis važiuoja 70 km/h, ir siūlomi piešti vaizdai. Jei automobiliai piešiami per toli ar per arti, pastumkite kampo slankiklį. Žemėlapis nerodomas: tai būtų jūsų gatvė, ne vaizdo įrašo.</string>
+    <string name="road_try_title">Išbandyti be automobilio</string>
+    <string name="road_test_hint">Laikykite telefoną gulsčiai ir užpildykite jo vaizdą kelio vaizdo įrašu ekrane arba pasirinkite vaizdo failą. Laikoma, kad automobilis važiuoja 70 km/h, ir siūlomi piešti vaizdai. Jei automobiliai piešiami per toli ar per arti, pastumkite kampo slankiklį. Žemėlapis nerodomas: tai būtų jūsų gatvė, ne vaizdo įrašo.</string>
     <string name="road_test_angle">Vaizdo įrašo kampas: %1$d°</string>
     <string name="road_chip_red">Raudona šviesa</string>
     <string name="road_chip_person">Žmogus priekyje</string>
     <string name="road_zoom_hint">Suimkite, kad priartintumėte</string>
     <string name="road_own_car">Rodyti arba slėpti savo automobilį</string>
+    <string name="road_oncoming">Rodyti arba slėpti priešpriešinį eismą</string>
     <string name="road_test_video">Išbandyti su vaizdo įrašu</string>
     <string name="road_view_scene">3D kelias</string>
     <string name="road_style_flat">Plokščias</string>
@@ -42,6 +44,7 @@
     <string name="road_hud_left">Sukite kairėn</string>
     <string name="road_hud_right">Sukite dešinėn</string>
     <string name="road_view_seat">Prietaisų skydelis</string>
+    <string name="road_view_map">3D žemėlapis</string>
     <string name="road_view_camera">Kamera</string>
     <string name="road_bright">Pašviesinti</string>
     <string name="road_stop">Stabdyti</string>
@@ -62,4 +65,17 @@
     <string name="road_place_done">Atlikta</string>
     <string name="road_place_later">Vėliau</string>
     <string name="road_place_button">Pastatyti</string>
+    <string name="road_npu_title">Šio telefono DI luste</string>
+    <string name="road_npu_detail">Kelio sargas jau naudoja šio telefono Snapdragon DI lustą. Didesnis jam sukurtas ieškiklis randa daugiau transporto priemonių, ir tolimas, ir pusiau paslėptas.</string>
+    <string name="road_yolox_m">Geriausias ieškiklis (YOLOX-M), 101 MB</string>
+    <string name="road_yolox_m_detail">Randa tolimas ir pusiau paslėptas transporto priemones. Geriau siųsti per Wi-Fi.</string>
+    <string name="road_npu_get">Atsisiųsti</string>
+    <string name="road_npu_remove">Pašalinti</string>
+    <string name="road_props">Rodyti arba slėpti tai, kas stovi prie kelio</string>
+    <string name="road_props_trees">Medžiai</string>
+    <string name="road_props_greenery">Krūmai, gyvatvorės ir gėlės</string>
+    <string name="road_props_poles">Elektros stulpai</string>
+    <string name="road_props_street">Žibintai ir suolai</string>
+    <string name="road_props_walls">Sienos ir tvoros</string>
+    <string name="road_props_survey">Išmatuota lazeriu (Prancūzija: apie 1,5 MB kilometrui, vieną kartą)</string>
 </resources>

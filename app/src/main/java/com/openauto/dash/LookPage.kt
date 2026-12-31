@@ -100,7 +100,8 @@ internal val LookFamilies: Map<LookFamily, List<DashThemeMode>> = linkedMapOf(
         DashThemeMode.SIMPLE, DashThemeMode.HORIZON, DashThemeMode.CANVAS
     ),
     LookFamily.COLOURS to listOf(
-        DashThemeMode.AUTO, DashThemeMode.ORIGINAL, DashThemeMode.AURORA, DashThemeMode.DARK_GLASS,
+        DashThemeMode.AUTO, DashThemeMode.SNOW_NIGHT, DashThemeMode.GARLAND, DashThemeMode.KNIT,
+        DashThemeMode.ORIGINAL, DashThemeMode.AURORA, DashThemeMode.DARK_GLASS,
         DashThemeMode.NEON_DARK, DashThemeMode.SPORTY, DashThemeMode.CYBER_SPORT, DashThemeMode.FLOATING, DashThemeMode.OPEN,
         DashThemeMode.CLEAN_LIGHT, DashThemeMode.NORDIC, DashThemeMode.ZENITH, DashThemeMode.MISTRAL,
         DashThemeMode.LUXURY, DashThemeMode.ECO_LEAF
@@ -212,7 +213,7 @@ private fun LookName(mode: DashThemeMode) {
     Text(
         stringResource(mode.titleRes),
         color = DashColors.TextPrimary,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         style = MaterialTheme.typography.headlineSmall,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis

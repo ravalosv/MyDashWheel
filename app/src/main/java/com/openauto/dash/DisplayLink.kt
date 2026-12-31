@@ -33,6 +33,7 @@ import com.openauto.dash.link.SecureChannel
 import com.openauto.dash.link.StoredPairing
 import com.openauto.dash.link.UnknownPairingException
 import com.openauto.dash.link.VideoPacket
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -236,6 +237,13 @@ object DisplayLink {
                 } catch (e: IOException) {
                     link.close()
                     false
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // One frame or message the link can't take must not end the writer of every link to come.
+                    Log.w(TAG, "display writer: ${out::class.simpleName} dropped", e)
+                    link.close()
+                    false
                 } finally {
                     sending = null
                     if (out is Out.Raw) videoQueued.decrementAndGet()
@@ -245,7 +253,18 @@ object DisplayLink {
         }
         discover(app)
         listenForBeacons()
-        scope.launch { run(app) }
+        scope.launch {
+            guardedLoop(RETRY_MS, RETRY_MAX_MS, onFailure = { failures, e ->
+                Log.w(TAG, "display link loop failed ($failures in a row)", e)
+                note("display link loop failed: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
+                DebugLog.note(app, "Second screen link loop failed: ${e.javaClass.simpleName} ${e.message.orEmpty()}".trim())
+                session?.close()
+                session = null
+                _stats.value = null
+                _state.value = DisplayLinkState.Searching
+                refreshIdleState()
+            }) { run(app) }
+        }
     }
 
     /**
@@ -340,8 +359,7 @@ object DisplayLink {
     }
 
     /** Waits between dials: 2 s, then doubling while no display answers, up to [RETRY_MAX_MS]. */
-    internal fun retryDelay(misses: Int): Long =
-        if (misses <= 1) RETRY_MS else (RETRY_MS shl (misses - 1).coerceAtMost(4)).coerceAtMost(RETRY_MAX_MS)
+    internal fun retryDelay(misses: Int): Long = Backoff.doubling(RETRY_MS, RETRY_MAX_MS, misses)
 
     /**
      * The Pi on the cable when this unit has an address from it, then where its beacon was
@@ -396,7 +414,7 @@ object DisplayLink {
             )
             socket.soTimeout = READ_TIMEOUT_MS
             return link
-        } catch (e: IOException) {
+        } catch (e: Exception) {
             runCatching { socket.close() }
             throw e
         }
@@ -423,6 +441,7 @@ object DisplayLink {
                 val (stuckIn, since) = sending ?: continue
                 if (stuckIn === link && android.os.SystemClock.elapsedRealtime() - since > SEND_STALL_MS) {
                     note("display link stalled: a send took over ${SEND_STALL_MS / 1000} s")
+                    DebugLog.note(context, "second screen link stalled: a send took over ${SEND_STALL_MS / 1000} s")
                     link.close()
                     break
                 }
@@ -439,6 +458,7 @@ object DisplayLink {
                 if (!portOpen(wired, context.getSystemService(ConnectivityManager::class.java)?.let(::linkedNetworks).orEmpty())) continue
                 movedToCableAt = now
                 note("the display answers on the cable: moving the link onto it")
+                DebugLog.note(context, "second screen answers on the cable: moving the link onto it")
                 link.close()
                 break
             }
@@ -473,6 +493,15 @@ object DisplayLink {
             }
         } catch (e: IOException) {
             note("display link ended: ${e.message.orEmpty()}")
+            DebugLog.note(context, "second screen link ended over $address: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Nothing handled a message here: one it couldn't take ended every link to come.
+            Log.w(TAG, "display link ended on an unexpected failure", e)
+            note("display link ended: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
+            DebugLog.note(context, "second screen link ended over $address: ${e.javaClass.simpleName} ${e.message.orEmpty()}")
+            throw e
         } finally {
             pinger.cancel()
             watchdog.cancel()

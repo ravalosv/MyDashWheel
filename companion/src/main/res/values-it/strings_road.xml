@@ -26,12 +26,14 @@
     <string name="road_dim">Scurisci</string>
     <string name="road_view_drawn">Disegno</string>
     <string name="road_test_desk">Prova alla scrivania</string>
-    <string name="road_test_hint">Prova senza l’auto: tieni il telefono in orizzontale e riempi la sua immagine con un video di strada su uno schermo, o scegli un file video. Si considera che l’auto vada a 70 km/h e le viste disegnate sono offerte. Se le auto sono disegnate troppo lontane o troppo vicine, sposta il cursore dell’angolo. La mappa è lasciata fuori: sarebbe la tua strada, non quella del video.</string>
+    <string name="road_try_title">Prova senza l’auto</string>
+    <string name="road_test_hint">Tieni il telefono in orizzontale e riempi la sua immagine con un video di strada su uno schermo, o scegli un file video. Si considera che l’auto vada a 70 km/h e le viste disegnate sono offerte. Se le auto sono disegnate troppo lontane o troppo vicine, sposta il cursore dell’angolo. La mappa è lasciata fuori: sarebbe la tua strada, non quella del video.</string>
     <string name="road_test_angle">Angolo del video: %1$d°</string>
     <string name="road_chip_red">Semaforo rosso</string>
     <string name="road_chip_person">Persona davanti</string>
     <string name="road_zoom_hint">Pizzica per ingrandire</string>
     <string name="road_own_car">Mostra o nascondi la tua auto</string>
+    <string name="road_oncoming">Mostra o nascondi il traffico in senso opposto</string>
     <string name="road_test_video">Prova su un video</string>
     <string name="road_view_scene">Strada 3D</string>
     <string name="road_style_flat">Piatto</string>
@@ -42,6 +44,7 @@
     <string name="road_hud_left">Sterza a sinistra</string>
     <string name="road_hud_right">Sterza a destra</string>
     <string name="road_view_seat">Cruscotto</string>
+    <string name="road_view_map">Mappa 3D</string>
     <string name="road_view_camera">Fotocamera</string>
     <string name="road_bright">Schiarisci</string>
     <string name="road_stop">Ferma</string>
@@ -62,4 +65,17 @@
     <string name="road_place_done">Fatto</string>
     <string name="road_place_later">Più tardi</string>
     <string name="road_place_button">Posiziona</string>
+    <string name="road_npu_title">Sul chip IA di questo telefono</string>
+    <string name="road_npu_detail">Vedetta strada usa già il chip IA Snapdragon di questo telefono. Un rilevatore di veicoli più grande, fatto per esso, trova più veicoli, anche lontani e semi-nascosti.</string>
+    <string name="road_yolox_m">Rilevatore migliore (YOLOX-M), 101 MB</string>
+    <string name="road_yolox_m_detail">Trova veicoli lontani e semi-nascosti. Meglio scaricarlo con il Wi-Fi.</string>
+    <string name="road_npu_get">Scarica</string>
+    <string name="road_npu_remove">Rimuovi</string>
+    <string name="road_props">Mostra o nascondi ciò che sta a lato della strada</string>
+    <string name="road_props_trees">Alberi</string>
+    <string name="road_props_greenery">Cespugli, siepi e fiori</string>
+    <string name="road_props_poles">Pali della luce</string>
+    <string name="road_props_street">Lampioni e panchine</string>
+    <string name="road_props_walls">Muri e recinzioni</string>
+    <string name="road_props_survey">Misurato con il laser (Francia: circa 1,5 MB al km, una volta)</string>
 </resources>

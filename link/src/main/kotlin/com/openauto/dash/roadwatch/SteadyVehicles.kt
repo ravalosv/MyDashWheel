@@ -21,8 +21,12 @@ class SteadyVehicles {
 
     private val tracks = HashMap<Int, Track>()
 
-    /** [seen]: the frame's vehicles as placed, at [now] (ms). Those to draw, the furthest first. */
-    fun update(seen: List<Thing>, now: Long): List<Thing> {
+    /**
+     * [seen]: the frame's vehicles as placed, at [now] (ms). Those to draw, the furthest first. [left]: those that went
+     * out of the picture by its side: gone at once, not carried on (a car passed was drawn beside the car a second on).
+     * [coasted]: those the detector did not see on this frame, placed where the tracker carried their boxes on.
+     */
+    fun update(seen: List<Thing>, now: Long, left: Set<Int> = emptySet(), coasted: Set<Int> = emptySet()): List<Thing> {
         val ids = seen.mapTo(HashSet()) { it.id }
         for (t in seen) {
             var k = tracks[t.id]
@@ -40,6 +44,13 @@ class SteadyVehicles {
                 val ahead = (k.z + k.pace * dt).coerceAtLeast(1f)
                 val a = 1f - exp(-dt / Z_EASE_S)
                 val off = (t.z - ahead).coerceIn(-MAX_STEP * ahead, MAX_STEP * ahead)
+                // Seen further back the way it came than a frame may move it: its pace carries it away from where it is,
+                // and is dropped. (While its distance caught up with a box that had leapt, the pace wound up to 17 m/s
+                // and took a car standing 8 m ahead on to 1 m, drawn there for 9 s: clip 20261210-154549 at 71 s. Over
+                // 54 drives 973 drawn rows were over 40 % off the distance read, 446 of them under 2 m; now 328 and 6.)
+                // Not on a box the tracker carried on: it lags one that comes, which then stayed where it was last
+                // seen and backed away for 4 s.
+                if (t.id !in coasted && off != t.z - ahead && off * k.pace < 0f) k.pace = 0f
                 k.z = ahead + a * off
                 k.pace += a * a / (2f - a) * off / dt
                 k.x += (t.x - k.x) * (1f - exp(-dt / X_EASE_S))
@@ -56,7 +67,9 @@ class SteadyVehicles {
             val dt = (now - k.at) / 1000f
             k.z += k.pace.coerceIn(-MAX_PACE_MPS, MAX_PACE_MPS) * dt
             k.at = now
-            if (now - k.seenAt > HOLD_MS || k.z < DrawnRoad.NEAR_M || k.z > DrawnRoad.FAR_M) gone += id
+            // One near and beside the car's lane that the camera lost is being passed: it is out of the picture, not hidden.
+            val passed = k.z < PASSED_WITHIN_M && abs(k.x) > RoadPicture.LANE_M * 0.6f
+            if (id in left || passed || now - k.seenAt > (if (k.hits >= STEADY_HITS) STEADY_HOLD_MS else HOLD_MS) || k.z < DrawnRoad.NEAR_M || k.z > DrawnRoad.FAR_M) gone += id
         }
         gone.forEach(tracks::remove)
         // Not on its first sighting alone: what the detector invents for a frame or two is not drawn.
@@ -77,8 +90,17 @@ class SteadyVehicles {
         const val MAX_PACE_MPS = 70f
         /** Kept this long unseen, and drawn once seen this often over this long. */
         const val HOLD_MS = 700L
+        /**
+         * One seen this often is a vehicle, not a box the detector invented: kept this long unseen, so it does not blink
+         * out while the detector doubts it (far off, behind another). Going out of the picture, passed or out of range
+         * still lets it go at once.
+         */
+        const val STEADY_HITS = 8
+        const val STEADY_HOLD_MS = 4_000L
         const val CONFIRM_HITS = 2
-        const val CONFIRM_MS = 200L
+        const val CONFIRM_MS = 100L
+        /** Lost this near and beside the car's lane, a vehicle has been passed. */
+        const val PASSED_WITHIN_M = 12f
         /** One found within this of where another was lost is the same vehicle. */
         const val SAME_Z = 0.2f
         const val SAME_X_M = 1.5f

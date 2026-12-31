@@ -41,7 +41,8 @@ enum class AiLanguage(val label: String, val promptName: String, val locale: Loc
     RUSSIAN("Русский", "Russian", Locale("ru", "RU")),
     HUNGARIAN("Magyar", "Hungarian", Locale("hu", "HU")),
     LITHUANIAN("Lietuvių", "Lithuanian", Locale("lt", "LT")),
-    TURKISH("Türkçe", "Turkish", Locale("tr", "TR"));
+    TURKISH("Türkçe", "Turkish", Locale("tr", "TR")),
+    PERSIAN("فارسی", "Persian", Locale("fa", "IR"));
 
     /**
      * The app's strings in this language, whatever the launcher's own: spoken
@@ -69,11 +70,16 @@ data class AiConfig(
     val ownLive: Boolean = true,
     /** Who answers text and photo questions; voice stays with Gemini ([AiClient]). */
     val provider: AiProvider = AiProvider.GEMINI,
+    /** Who describes the streets Road watch photographs; null for [provider]. Apart, as it is asked every few seconds. */
+    val streetProvider: AiProvider? = null,
     val claudeKey: String = "",
     val openAiKey: String = "",
     val openAiUrl: String = "https://api.openai.com/v1",
     val openAiModel: String = ""
 ) {
+    /** These settings with [streetProvider] answering. */
+    fun forStreets(): AiConfig = copy(provider = streetProvider ?: provider)
+
     /** Whether the chosen provider can be asked a text question. */
     val textReady: Boolean get() = when (provider) {
         AiProvider.GEMINI -> apiKey.isNotBlank()
@@ -110,6 +116,7 @@ object AiSettings {
             languageChoice = p.getString("language", null)?.let { runCatching { AiLanguage.valueOf(it) }.getOrNull() },
             ownLive = p.getBoolean("own_live", true),
             provider = p.getString("provider", null)?.let { runCatching { AiProvider.valueOf(it) }.getOrNull() } ?: AiProvider.GEMINI,
+            streetProvider = p.getString("street_provider", null)?.let { runCatching { AiProvider.valueOf(it) }.getOrNull() },
             claudeKey = p.getString("claude_key", "").orEmpty(),
             openAiKey = p.getString("openai_key", "").orEmpty(),
             openAiUrl = p.getString("openai_url", null) ?: AiConfig().openAiUrl,
@@ -124,6 +131,7 @@ object AiSettings {
             .apply { config.languageChoice?.let { putString("language", it.name) } ?: remove("language") }
             .putBoolean("own_live", config.ownLive)
             .putString("provider", config.provider.name)
+            .putString("street_provider", config.streetProvider?.name)
             .putString("claude_key", config.claudeKey.trim())
             .putString("openai_key", config.openAiKey.trim())
             .putString("openai_url", config.openAiUrl.trim())

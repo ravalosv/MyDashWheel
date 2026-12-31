@@ -15,7 +15,7 @@ data class PlacedVehicle(val id: Int, val kind: VehicleKind, val aheadM: Float, 
 object DrawnRoad {
     /** Nearer or further than this, a vehicle is left out: a box that wide or that small is no vehicle to draw. */
     const val NEAR_M = 2f
-    const val FAR_M = 120f
+    const val FAR_M = 200f
 
     /** A vehicle's wheels this far above the horizon are still on the road: it climbs ahead, or the horizon is a little off. */
     const val HORIZON_SLACK = 0.03f
@@ -41,7 +41,8 @@ object DrawnRoad {
     fun place(seen: List<Detection>, lead: Lead?, band: RoadBand, carX: Float, hfovDeg: Float, aspect: Float = 0f, across: Float = 1f): List<PlacedVehicle> {
         val half = tan(Math.toRadians(hfovDeg / 2.0)).toFloat()
         return seen
-            .filter { it.score >= VehicleTracker.HIGH && it.box.bottom > band.horizonY - HORIZON_SLACK && !own(it, band) }
+            // A doubtful box too where the tracker follows a vehicle (id): far off, the detector doubts most of its sightings.
+            .filter { (it.score >= VehicleTracker.HIGH || it.id != 0) && it.box.bottom > band.horizonY - HORIZON_SLACK && !own(it, band) }
             .map { d ->
                 val isLead = lead != null && d.box == lead.box
                 val byWidth = d.kind.widthM / (2 * half * max(d.box.width, 0.005f))
@@ -49,8 +50,11 @@ object DrawnRoad {
                 val ahead = if (isLead) lead!!.distanceM
                 else if (drop > 0.01f && cut(d.box, across)) minOf(byWidth, GroundPlace.CAMERA_HEIGHT_M / (2 * half * drop))
                 else byWidth
-                PlacedVehicle(d.id, d.kind, ahead, ahead * 2 * half * (d.box.centerX - carX), isLead)
+                // From the car's lane's middle at its row (RoadBand.middle), not from carX: a phone mounted aside put a parked car on the right 16 m left.
+                PlacedVehicle(d.id, d.kind, ahead, ahead * 2 * half * (d.box.centerX - band.middle(d.box.bottom, carX)), isLead)
             }
+            // The vehicle ahead is drawn however near: queued close behind it, the car drew none ahead.
+            .map { if (it.lead) it.copy(aheadM = it.aheadM.coerceAtLeast(NEAR_M)) else it }
             .filter { it.aheadM in NEAR_M..FAR_M }
             .sortedByDescending { it.aheadM }
     }

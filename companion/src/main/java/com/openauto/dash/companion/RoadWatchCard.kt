@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,15 +17,22 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -32,12 +40,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +70,7 @@ internal fun RoadWatchStartCard() {
     val context = LocalContext.current
     val model by RoadModel.state.collectAsState()
     LaunchedEffect(Unit) { RoadModel.check(context) }
-    val ready = model == RoadModel.State.Ready
+    val ready = model == ModelDownload.State.Ready
     Panel {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             CardHeading(Icons.Filled.Traffic, stringResource(R.string.road_title), stringResource(R.string.road_home_detail), CompanionColors.Teal)
@@ -85,6 +101,8 @@ internal fun RoadWatchCard(connected: Boolean) {
     val model by RoadModel.state.collectAsState()
     val recording by RoadClips.enabled.collectAsState()
     val fetching by ClipServer.on.collectAsState()
+    val upload by ClipUpload.server.collectAsState()
+    val uploadError by ClipUpload.error.collectAsState()
     // Road watch tried on a video file, at a desk: the same screen, the video in place of the camera.
     val pickVideo = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) RoadWatchActivity.open(context, uri)
@@ -95,78 +113,136 @@ internal fun RoadWatchCard(connected: Boolean) {
         withContext(Dispatchers.IO) { RoadClips.load(context) }
         RoadModel.upgrade(context)
         ClipServer.load(context)
+        ClipUpload.load(context)
     }
-    Panel {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            CardHeading(
-                Icons.Filled.Traffic, stringResource(R.string.road_title), stringResource(R.string.road_detail),
-                if (connected) CompanionColors.Teal else CompanionColors.Blue
-            )
-            ExperimentalMark()
-            when (val m = model) {
-                RoadModel.State.Ready -> Unit
-                is RoadModel.State.Getting -> LinearProgressIndicator(progress = { m.done }, modifier = Modifier.fillMaxWidth())
-                RoadModel.State.Failed -> Text(stringResource(R.string.road_model_failed), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Amber)
-                RoadModel.State.Missing -> Text(stringResource(R.string.road_model_none), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { RoadWatchActivity.open(context) }) {
-                    Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(18.dp))
+    val clips by RoadClips.clips.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        // Starting it: what it does and the one button that matters, with nothing else around it.
+        Panel {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                ExperimentalMark()
+                Text(stringResource(R.string.road_detail), style = MaterialTheme.typography.bodyMedium, color = CompanionColors.Muted)
+                Button(onClick = { RoadWatchActivity.open(context) }, modifier = Modifier.fillMaxWidth().height(52.dp)) {
+                    Icon(Icons.Filled.Videocam, contentDescription = null, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.road_start))
                 }
-                if (model == RoadModel.State.Missing || model == RoadModel.State.Failed) {
-                    OutlinedButton(onClick = { scope.launch { RoadModel.get(context) } }) {
-                        Text(stringResource(if (model == RoadModel.State.Failed) R.string.road_model_retry else R.string.road_model_get))
+                when (val m = model) {
+                    ModelDownload.State.Ready -> Unit
+                    is ModelDownload.State.Getting -> LinearProgressIndicator(progress = { m.done }, modifier = Modifier.fillMaxWidth())
+                    ModelDownload.State.Failed -> Text(stringResource(R.string.road_model_failed), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Amber)
+                    ModelDownload.State.Missing -> Text(stringResource(R.string.road_model_none), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
+                }
+                if (model == ModelDownload.State.Missing || model == ModelDownload.State.Failed) {
+                    OutlinedButton(onClick = { scope.launch { RoadModel.get(context) } }, modifier = Modifier.fillMaxWidth()) {
+                        Text(stringResource(if (model == ModelDownload.State.Failed) R.string.road_model_retry else R.string.road_model_get))
                     }
                 }
+                Text(stringResource(R.string.road_note), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
             }
-            // Trying it with no car: the camera on a road video playing on a screen, or a video file.
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = { RoadWatchActivity.open(context, test = true) }) { Text(stringResource(R.string.road_test_desk)) }
-                OutlinedButton(onClick = { pickVideo.launch("video/*") }) { Text(stringResource(R.string.road_test_video)) }
-            }
-            Text(stringResource(R.string.road_test_hint), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
-            Text(stringResource(R.string.road_note), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
+        }
 
-            // The road recorder: its switch, and what the driver should know before turning it on.
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.rec_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.rec_detail), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
+        // Trying it with no car: the camera on a road video playing on a screen, or a video file. How, only when asked.
+        Panel {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PanelTitle(stringResource(R.string.road_try_title))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { RoadWatchActivity.open(context, test = true) }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.road_test_desk)) }
+                    OutlinedButton(onClick = { pickVideo.launch("video/*") }, modifier = Modifier.weight(1f)) { Text(stringResource(R.string.road_test_video)) }
                 }
-                Spacer(Modifier.width(12.dp))
-                Switch(checked = recording, onCheckedChange = { RoadClips.setEnabled(context, it) })
+                var how by rememberSaveable { mutableStateOf(false) }
+                TextButton(onClick = { how = !how }, contentPadding = PaddingValues(horizontal = 0.dp)) {
+                    Text(stringResource(R.string.status_details), style = MaterialTheme.typography.labelLarge)
+                    Icon(if (how) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+                if (how) Text(stringResource(R.string.road_test_hint), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
             }
-            Text(stringResource(R.string.rec_legal), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Amber)
+        }
 
-            // The driver's own computer fetching the clips over Tailscale ([ClipServer]).
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.rec_fetch_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text(stringResource(R.string.rec_fetch_detail), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(checked = fetching, onCheckedChange = { ClipServer.setOn(context, it) })
-            }
-            if (fetching) {
-                val address = ClipServer.address()
-                if (address == null) {
-                    Text(stringResource(R.string.rec_fetch_no_tailscale), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Amber)
-                } else {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(address, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                        // Handed on as text, to reach the computer by mail, a note or Quick Share.
-                        IconButton(onClick = {
-                            val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, address) }
-                            runCatching { context.startActivity(Intent.createChooser(send, null)) }
-                        }) {
-                            Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.rec_share), tint = CompanionColors.Blue)
-                        }
-                    }
+        // A Snapdragon's AI chip: YOLOX-S for it is in the app; the bigger YOLOX-M fetched only if the driver wants it.
+        if (android.os.Build.VERSION.SDK_INT >= 31 && android.os.Build.SOC_MANUFACTURER == "QTI") {
+            Panel {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    PanelTitle(stringResource(R.string.road_npu_title))
+                    Text(stringResource(R.string.road_npu_detail), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
+                    HorizontalDivider(color = CompanionColors.Muted.copy(alpha = 0.2f))
+                    NpuFinder(YoloxMModel, stringResource(R.string.road_yolox_m), stringResource(R.string.road_yolox_m_detail))
                 }
             }
         }
+
+        // The road recorder: its switch, and what the driver should know before turning it on.
+        Panel {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                SwitchRow(stringResource(R.string.rec_title), stringResource(R.string.rec_detail), recording) { RoadClips.setEnabled(context, it) }
+                Text(stringResource(R.string.rec_legal), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
+            }
+        }
+
+        // Where clips go besides this phone: of no use until the recorder is on or has kept one.
+        if (recording || clips.isNotEmpty()) Panel {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // The driver's own computer fetching the clips over Tailscale ([ClipServer]).
+                SwitchRow(stringResource(R.string.rec_fetch_title), stringResource(R.string.rec_fetch_detail), fetching) { ClipServer.setOn(context, it) }
+                if (fetching) {
+                    val address = ClipServer.address()
+                    if (address == null) {
+                        Text(stringResource(R.string.rec_fetch_no_tailscale), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Amber)
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(address, style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace), color = CompanionColors.Muted, modifier = Modifier.weight(1f))
+                            // Handed on as text, to reach the computer by mail, a note or Quick Share.
+                            IconButton(onClick = {
+                                val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, address) }
+                                runCatching { context.startActivity(Intent.createChooser(send, null)) }
+                            }) {
+                                Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.rec_share), tint = CompanionColors.Blue)
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider(color = CompanionColors.Muted.copy(alpha = 0.2f))
+
+                // Each kept clip sent to the driver's own WebDAV server, like a security camera ([ClipUpload]).
+                SwitchRow(stringResource(R.string.rec_upload_title), stringResource(R.string.rec_upload_detail), upload.on) { ClipUpload.save(context, upload.copy(on = it)) }
+                if (upload.on) {
+                    OutlinedTextField(
+                        value = upload.url, onValueChange = { ClipUpload.save(context, upload.copy(url = it)) },
+                        label = { Text(stringResource(R.string.rec_upload_url)) }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    if (upload.url.isNotBlank() && !ClipUpload.allowed(upload.url)) {
+                        Text(stringResource(R.string.rec_upload_bad_url), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Amber)
+                    }
+                    OutlinedTextField(
+                        value = upload.user, onValueChange = { ClipUpload.save(context, upload.copy(user = it)) },
+                        label = { Text(stringResource(R.string.rec_upload_user)) }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = upload.password, onValueChange = { ClipUpload.save(context, upload.copy(password = it)) },
+                        label = { Text(stringResource(R.string.rec_upload_password)) }, singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth()
+                    )
+                    uploadError?.let { Text(stringResource(R.string.rec_upload_failed, it), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Amber) }
+                }
+            }
+        }
+    }
+}
+
+/** The name of one of the tab's cards. */
+@Composable
+private fun PanelTitle(text: String) = Text(text, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+
+/** A setting with its switch: what it is, what it does, on or off. The switch is read out by the setting's name. */
+@Composable
+private fun SwitchRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            PanelTitle(title)
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
+        }
+        Spacer(Modifier.width(12.dp))
+        Switch(checked = checked, onCheckedChange = onChange, modifier = Modifier.semantics { contentDescription = title })
     }
 }
 
@@ -195,9 +271,22 @@ internal fun ClipsCard() {
     val clips by RoadClips.clips.collectAsState()
     val recording by RoadClips.enabled.collectAsState()
     if (clips.isEmpty() && !recording) return
+    // A clip is gone for good, and may be the one an insurer wants: asked once before it goes.
+    var doomed by remember { mutableStateOf<Long?>(null) }
+    clips.firstOrNull { it.at == doomed }?.let { clip ->
+        AlertDialog(
+            onDismissRequest = { doomed = null },
+            title = { Text(DateUtils.formatDateTime(context, clip.at, DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_ABBREV_MONTH)) },
+            text = { Text(stringResource(triggerLabel(clip.trigger)) + " · " + stringResource(R.string.rec_length, (clip.durationMs / 1000).toInt(), (clip.bytes / (1024 * 1024)).toInt())) },
+            confirmButton = {
+                TextButton(onClick = { doomed = null; scope.launch(Dispatchers.IO) { RoadClips.delete(context, clip) } }) { Text(stringResource(R.string.rec_delete), color = CompanionColors.Red) }
+            },
+            dismissButton = { TextButton(onClick = { doomed = null }) { Text(stringResource(R.string.cancel)) } }
+        )
+    }
     Panel {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(R.string.rec_clips_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            PanelTitle(stringResource(R.string.rec_clips_title))
             if (clips.isEmpty()) {
                 Text(stringResource(R.string.rec_no_clips), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
             }
@@ -210,14 +299,17 @@ internal fun ClipsCard() {
                             style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            stringResource(triggerLabel(clip.trigger)) + " · " + stringResource(R.string.rec_length, (clip.durationMs / 1000).toInt(), (clip.bytes / (1024 * 1024)).toInt()),
+                            stringResource(triggerLabel(clip.trigger)) + " · " + stringResource(R.string.rec_length, (clip.durationMs / 1000).toInt(), (clip.bytes / (1024 * 1024)).toInt()) +
+                                (if (clip.uploaded) " · " + stringResource(R.string.rec_uploaded) else ""),
                             style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted
                         )
                     }
                     IconButton(onClick = { share(context, listOf(clip.video, clip.notes, clip.road)) }) {
                         Icon(Icons.Filled.Share, contentDescription = stringResource(R.string.rec_share), tint = CompanionColors.Blue)
                     }
-                    TextButton(onClick = { scope.launch(Dispatchers.IO) { RoadClips.delete(context, clip) } }) { Text(stringResource(R.string.rec_delete), color = CompanionColors.Red) }
+                    IconButton(onClick = { doomed = clip.at }) {
+                        Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.rec_delete), tint = CompanionColors.Muted)
+                    }
                 }
             }
         }
@@ -256,4 +348,34 @@ private fun play(context: android.content.Context, video: File) {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
     runCatching { context.startActivity(view) }
+}
+
+/** One of the NPU's finders: fetch it, watch it come, or take it off the phone. Road watch uses the best one there. */
+@Composable
+private fun NpuFinder(model: ModelDownload, label: String, detail: String) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by model.state.collectAsState()
+    LaunchedEffect(model) { model.check(context) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
+                // On the phone already: a tick says so, where "Remove" alone left it to be guessed.
+                if (state == ModelDownload.State.Ready) Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = CompanionColors.Teal, modifier = Modifier.padding(start = 6.dp).size(16.dp))
+            }
+            Text(detail, style = MaterialTheme.typography.bodySmall, color = CompanionColors.Muted)
+            when (val m = state) {
+                is ModelDownload.State.Getting -> LinearProgressIndicator(progress = { m.done }, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
+                ModelDownload.State.Failed -> Text(stringResource(R.string.road_model_failed), style = MaterialTheme.typography.bodySmall, color = CompanionColors.Amber)
+                else -> Unit
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        when (state) {
+            ModelDownload.State.Ready -> TextButton(onClick = { model.delete(context) }) { Text(stringResource(R.string.road_npu_remove)) }
+            is ModelDownload.State.Getting -> Unit
+            else -> OutlinedButton(onClick = { scope.launch { model.get(context) } }) { Text(stringResource(R.string.road_npu_get)) }
+        }
+    }
 }

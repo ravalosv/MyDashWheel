@@ -1,5 +1,6 @@
 package com.openauto.dash
 
+import java.util.Locale
 import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -247,12 +248,12 @@ private fun RadarPanel(radar: Radar) {
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                stringResource(R.string.alert_radar_title).uppercase(), color = DashColors.Accent, letterSpacing = 1.5.sp,
+                stringResource(R.string.alert_radar_title), color = DashColors.Accent,
                 fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelLarge
             )
             RadarFromAbove(radar, Modifier.weight(1f).fillMaxWidth().padding(vertical = 12.dp))
             if (radar.closest != null) {
-                Text(nearestLabel(radar), color = levelColor(radar.closest), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                Text(nearestLabel(radar), color = levelColor(radar.closest), fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.headlineSmall)
             }
         }
     }

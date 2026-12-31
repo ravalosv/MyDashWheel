@@ -124,9 +124,6 @@ internal val PanoramaShapes = skinShapes(28, 26, 16)
 /** Corners of the glass cards. */
 internal val PANO_CARD = 26.dp
 
-/** The lit ink of the segments, the arrows and the Talk button: ice blue at night, deep blue by day. */
-internal val panoLit: Color get() = DashColors.Accent
-
 /** The glow around lit things; none by day, where a glow only smears in the sun. */
 internal val panoGlow: Float get() = if (DashColors.Light) 0f else DashColors.Effects.scale
 
@@ -599,7 +596,7 @@ private fun PanoRimObd(state: ObdConnectionState, onConnect: () -> Unit, size: F
                         }
                     }
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PanoLine(
                     stringResource(R.string.dash_obd_short),

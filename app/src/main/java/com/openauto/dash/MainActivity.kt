@@ -3,6 +3,10 @@ package com.openauto.dash
 import android.annotation.SuppressLint
 import android.content.Context
 import com.openauto.dash.vehicle.Computed
+import androidx.lifecycle.lifecycleScope
+import com.openauto.dash.vehicle.K
+import com.openauto.dash.vehicle.Vehicle
+import kotlinx.coroutines.launch
 import android.content.res.Configuration
 import android.content.Intent
 import android.os.Bundle
@@ -28,6 +32,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.core.view.WindowCompat
 import androidx.core.view.doOnPreDraw
 import androidx.core.view.WindowInsetsCompat
@@ -123,7 +128,7 @@ open class MainActivity : ComponentActivity() {
                 Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(packageName)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     // A wheel button's "stay on this page" goes along.
-                    .apply { intent?.extras?.let(::putExtras) }
+                    .apply { runCatching { intent?.extras?.let(::putExtras) } }
             )
             finish()
             return false
@@ -153,15 +158,21 @@ open class MainActivity : ComponentActivity() {
         SafeMode.dashboardStarting(this)
         MainScreenCover.attach(this)
         StartSplash.load(this)
+        Thread { Wallpaper.load(applicationContext) }.start()
         // The tile displays' owner (the system user, through root): started first,
         // so the tiles' apps open on displays that keep every screen they open.
         SystemDisplays.start(this)
 
-        // Keep the screen on and turn it on while the vehicle is running.
-        window.addFlags(
-            WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
-        )
+        // The screen kept on while the car runs, and only then. Never "turn the screen on": Home is started again at
+        // switch-off (the firmware kills it, an app was in front) and woke the screen as the unit went to sleep, which
+        // it then lost to a full power-off (testers, 2026-12-07). The firmware lights the screen at ignition on itself.
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        lifecycleScope.launch {
+            Vehicle.bus.value(K.IGNITION).collect { on ->
+                if (on == false) window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
 
         inMultiWindow.value = isInMultiWindowMode
         // Upright or wide, as chosen in Settings (Auto leaves the unit's own way).
@@ -290,11 +301,14 @@ open class MainActivity : ComponentActivity() {
                     // Android can say "multi-window" while Dashwheel still has the whole width: a
                     // split the firmware left half done kept the split's layout, its swap button
                     // and its edit limits on a full screen. Only a pane that really is narrow counts.
-                    Box(Modifier.fillMaxSize()) {
+                    HudMirror.load(this)
+                    val mirrored = HudMirror.on.collectAsState().value
+                    Box(Modifier.fillMaxSize().graphicsLayer { if (mirrored) scaleY = -1f }) {
                         AutomotiveDashboard(inSplitMode = inMultiWindow.value && isNarrowPane(config.screenWidthDp, config.screenHeightDp))
                         SafeModeBanner(Modifier.align(Alignment.TopCenter))
                         // The steering wheel's dashboard buttons move this screen, with a second one to switch to.
                         ScreenFocusMark(screen = 1)
+                        CrashSosOverlay()
                     }
                 }
             }
@@ -321,6 +335,7 @@ open class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (!intent.readable()) return
         if (intent.getBooleanExtra(EXTRA_REFOCUS, false)) return
         val home = if (intent.hasExtra(EXTRA_KEEP_PAGE)) !intent.getBooleanExtra(EXTRA_KEEP_PAGE, false)
         else intent.hasCategory(Intent.CATEGORY_HOME) || intent.action == Intent.ACTION_MAIN
@@ -433,7 +448,7 @@ open class MainActivity : ComponentActivity() {
         enableImmersiveFullscreen()
         // Focus changes accompany entering/leaving split on some ROMs.
         inMultiWindow.value = isInMultiWindowMode
-        if (hasFocus) EmbeddedApp.dashboardBack()
+        if (hasFocus) EmbeddedApp.dashboardBack() else EmbeddedApp.dashboardLostKeys()
     }
 
     internal fun enableImmersiveFullscreen() {

@@ -121,6 +121,7 @@ internal fun rememberWidgetFace(kind: BuiltinKind, env: SkinTileEnv): WidgetFace
     BuiltinKind.HOME_WORK -> homeWorkFace()
     BuiltinKind.SHARE_ETA -> shareEtaFace()
     BuiltinKind.VOICE_NOTES -> voiceNotesFace()
+    BuiltinKind.WEB_RADIO -> webRadioFace()
     BuiltinKind.QUICK_SWITCHES -> quickSwitchesFace()
     BuiltinKind.GPS_STATUS -> gpsStatusFace()
     BuiltinKind.PERF_TIMER -> perfTimerFace()
@@ -152,6 +153,7 @@ internal fun rememberWidgetFace(kind: BuiltinKind, env: SkinTileEnv): WidgetFace
     // Live views and the spec sheet: they keep their content and get the design's frame (DesignFrame).
     BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD, // MINE: #59
     BuiltinKind.MINE_CLOCK_DATE -> null // MINE: #56
+    BuiltinKind.WORLD_3D -> null
     // The bar has no designs of its own: it is buttons.
     BuiltinKind.DASH_BAR -> null
 }
@@ -160,7 +162,7 @@ internal fun rememberWidgetFace(kind: BuiltinKind, env: SkinTileEnv): WidgetFace
  * Widgets framed rather than redrawn: live views (map, docked window, the
 * 3D car), the car's spec sheet, and this fork's clock/date and Apps widgets. // MINE: #56 #57
  */
-internal val FRAMED_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD, BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_APPS, BuiltinKind.MINE_MEDIA) // MINE: #56 #57 #59 #60
+internal val FRAMED_KINDS = setOf(BuiltinKind.NAVMAP, BuiltinKind.MINE_MAP, BuiltinKind.PIP_ANCHOR, BuiltinKind.MAPS_INSIDE, BuiltinKind.MY_CAR, BuiltinKind.CAR_3D, BuiltinKind.DRAWN_ROAD, BuiltinKind.WORLD_3D, BuiltinKind.MINE_CLOCK_DATE, BuiltinKind.MINE_APPS, BuiltinKind.MINE_MEDIA) // MINE: #56 #57 #59 #60
 
 private fun fmt(pattern: String, vararg args: Any): String = String.format(Locale.getDefault(), pattern, *args)
 

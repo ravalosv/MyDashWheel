@@ -1,5 +1,6 @@
 package com.openauto.dash.unit
 
+import kotlinx.coroutines.flow.first
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -31,6 +32,7 @@ import com.openauto.unitproto.KeyBroadcasts
 import com.openauto.unitproto.UnitFamily
 import com.openauto.unitproto.fyt.FytProtocol
 import com.openauto.unitproto.hcn.HcnProtocol
+import com.openauto.unitproto.hla.HlaProtocol
 import com.openauto.unitproto.mtc.MtcProtocol
 import com.openauto.unitproto.nwd.NwdProtocol
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +53,7 @@ internal object PlainAdapters {
 
     /** Every vendor package any adapter talks to: declared in the manifest's queries (QueriesCoverageTest). */
     val ALL_VENDOR_PACKAGES: Set<String>
-        get() = TOPWAY_PACKAGES + REGLINK_PACKAGES + HcnProtocol.PACKAGES + FytProtocol.PACKAGES + MtcProtocol.PACKAGES +
+        get() = TOPWAY_PACKAGES + REGLINK_PACKAGES + setOf(HlaProtocol.LAUNCHER_PACKAGE) + HcnProtocol.PACKAGES + FytProtocol.PACKAGES + MtcProtocol.PACKAGES +
             setOf(QfAdapter.VEHICLE_PACKAGE, QfAdapter.BT_PACKAGE, QfAdapter.RADIO_PACKAGE, "com.qf.backcar", "com.qf.framework", "com.syt.tmps")
 
     /** Every family's broadcasts: what the Signal Finder's sniffer hears whatever the unit was taken for. */
@@ -75,6 +77,12 @@ internal object PlainAdapters {
                 bus = NwdBus, busCaps = setOf(Cap.VOLTS, Cap.HEADLIGHTS, Cap.OUTSIDE_TEMP),
                 // The MCU's input bits (headlights) and the CAN SDK's own table (CanSettingTableKey) live in Settings.System.
                 catalogue = plainCatalogue.copy(broadcasts = plainCatalogue.broadcasts + NwdProtocol.BROADCASTS, propPrefixes = setOf("persist.nwd.", "ro.nwd."), settingsSystem = true)
+            )
+            UnitFamily.HLA -> GenericAdapter(
+                family, emulator, AccBroadcastIgnition, HlaKeys,
+                // The CAN decoder's packets from the MCU's port, or from the stock launcher's log while it holds the port ([HlaLink]).
+                bus = HlaBus, busCaps = setOf(Cap.DOORS, Cap.HEADLIGHTS),
+                catalogue = plainCatalogue, vendorPackages = setOf(HlaProtocol.LAUNCHER_PACKAGE)
             )
             UnitFamily.TOPWAY -> GenericAdapter(
                 family, emulator, AccBroadcastIgnition, KeyBroadcastSource,
@@ -182,8 +190,11 @@ internal class ReglinkSurvival(private val app: Context) : SleepSurvival {
 
     override fun atBoot(context: Context) {
         // DuraSpeed comes back on at every boot; nothing else of this needs redoing.
-        if (!UnitCaps.needMet(Need.SETTINGS, PrivilegedShell.access.value, PrivilegedShell.settingsGranted)) return
-        kotlinx.coroutines.runBlocking { duraSpeedOff(context) }
+        kotlinx.coroutines.runBlocking {
+            // At boot the probe may not have answered yet.
+            kotlinx.coroutines.withTimeoutOrNull(9_000) { PrivilegedShell.access.first { it != PrivilegedShell.Access.UNKNOWN } }
+            if (UnitCaps.needMet(Need.SETTINGS, PrivilegedShell.access.value, PrivilegedShell.settingsGranted)) duraSpeedOff(context)
+        }
     }
 
     /** DuraSpeed off in both the global and the system table, the way the guide found it reads them. */

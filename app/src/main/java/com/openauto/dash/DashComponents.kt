@@ -212,7 +212,7 @@ internal fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit
         Box(modifier = modifier.then(glassPanel(shape))) { content() }
     } else {
         Surface(
-            modifier = modifier,
+            modifier = modifier.festiveCard(),
             color = DashColors.Card,
             shape = shape,
             content = content
@@ -292,7 +292,9 @@ internal fun glassPanel(shape: RoundedCornerShape): Modifier {
  */
 @Composable
 internal fun dashBackground(): Modifier {
+    wallpaperBackground()?.let { return it }
     if (DashColors.Skin != DashSkin.STANDARD) return skinBackground()
+    DashColors.Festive?.let { return festiveBackground(it) }
     val stops = DashColors.BackgroundStops
     val glass = DashColors.Glass
     val glow = DashColors.Glow

@@ -126,7 +126,7 @@
     <string name="car_auto_none">Z tym telefonem nie sparowano jeszcze żadnego urządzenia Bluetooth. Najpierw sparuj samochód w Bluetooth.</string>
     <string name="car_auto_permission">Zezwól na Urządzenia w pobliżu, aby aplikacja wiedziała, kiedy wsiadasz do auta.</string>
     <string name="status_sleeping">Startuje w samochodzie</string>
-    <string name="status_sleeping_detail">Udostępnianie startuje samo, gdy telefon połączy się z %1$s.</string>
+    <string name="status_sleeping_detail">Udostępnianie startuje samo, gdy telefon połączy się z %1$s. Jesteś już w aucie i nic nie startuje? Wyłącz „Uruchamiaj w samochodzie”.</string>
     <string name="obd_relay_title">OBD przez ten telefon</string>
     <string name="obd_relay_off">Wyłączone: samochód używa własnego Bluetooth</string>
     <string name="obd_relay_ready">%1$s, gotowy, gdy samochód poprosi</string>
@@ -228,6 +228,8 @@
     <string name="update_installed">Wersja %1$s</string>
     <string name="update_auto_detail">Nowe wersje pobierają się same przez Wi-Fi.</string>
     <string name="update_checking">Sprawdzanie aktualizacji…</string>
+    <string name="update_beta">Aktualizacje beta</string>
+    <string name="update_beta_detail">Nowe wersje od razu po zbudowaniu, przed wszystkimi</string>
     <string name="update_checked_at">Aktualna. Sprawdzono o %1$s.</string>
     <string name="update_check_failed">Nie udało się sprawdzić. Czy telefon ma połączenie?</string>
     <string name="update_allow_installs">Zezwól na instalowanie z tej aplikacji, a potem dotknij Zainstaluj ponownie.</string>

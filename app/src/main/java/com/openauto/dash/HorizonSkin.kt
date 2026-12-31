@@ -860,7 +860,7 @@ private fun HorizonObdDot(state: ObdConnectionState, onConnect: () -> Unit) {
             )
             SceneText(stringResource(R.string.dash_obd_short), ui(14f, ink))
             if (state == ObdConnectionState.ERROR) {
-                Spacer(Modifier.width(3.dp))
+                Spacer(Modifier.width(4.dp))
                 SceneText("!", ui(14f, ink, FontWeight.Black))
             }
         }
@@ -985,8 +985,8 @@ private fun HorizonSpeed(env: SkinTileEnv, side: Side) {
         contentAlignment = side.box
     ) {
         val capsSp = (maxWidth.value / 26f).coerceIn(11f, 16f)
-        val noSignal = stringResource(R.string.info_speed_no_signal).uppercase()
-        val source = speedSource(if (idle) "$noSignal · ${stringResource(R.string.horizon_obd_tap_connect).uppercase()}" else noSignal
+        val noSignal = stringResource(R.string.info_speed_no_signal).uppercase(Locale.getDefault())
+        val source = speedSource(if (idle) "$noSignal · ${stringResource(R.string.horizon_obd_tap_connect).uppercase(Locale.getDefault())}" else noSignal
         )
         val figureW = maxWidth
         val figureH = maxHeight - (capsSp * 1.3f + 8f).dp
@@ -1478,7 +1478,7 @@ private fun HorizonApp(item: DashboardItem.AppShortcut, env: SkinTileEnv) {
         val labelSp = (iconSize.value * 0.36f).coerceIn(11f, 15f)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             AppGlyph(app, iconSize)
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(4.dp))
             SceneText(
                 label,
                 ui(labelSp, DashColors.TextPrimary),

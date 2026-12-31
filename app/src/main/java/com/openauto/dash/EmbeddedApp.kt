@@ -150,9 +150,6 @@ internal object EmbeddedApp {
     /** Whether Android lets Dashwheel open another app on its own display; never in the Play edition. */
     fun allowed(context: Context): Boolean = granted(context, "android.permission.INTERNAL_SYSTEM_WINDOW")
 
-    /** Whether the tile's touches can be sent on to the app. */
-    fun canTouch(context: Context): Boolean = granted(context, "android.permission.INJECT_EVENTS")
-
     // The Play edition does not ask for these permissions and never touches the hidden calls behind them.
     private fun granted(context: Context, permission: String) =
         Edition.full && ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -282,7 +279,7 @@ internal object EmbeddedApp {
     /**
      * What [packageName]'s tile shows now, no wider than [maxWidth] (the same
      * shape), for reading its words ([TileText]); null without a picture.
-     * Main thread. Drawn into [reuse] when it has the right size (no new
+     * Any thread, and best not the main one: the copy waits for the drawing thread. Drawn into [reuse] when it has the right size (no new
      * 1.6 MB picture every read), else into a new one; the caller recycles
      * whichever it no longer needs.
      */
@@ -397,9 +394,6 @@ internal object EmbeddedApp {
      */
     private const val KEYBOARD_GRACE_MS = 4_000L
 
-    /** How long after a tap in a tile its keyboard is first looked for ([declineKeysWhileTyping]). */
-    private const val TYPING_LOOK_MS = 700L
-
     /** A key's second chance, once the main screen is back in front. */
     private const val KEY_AGAIN_MS = 150L
 
@@ -422,6 +416,9 @@ internal object EmbeddedApp {
     private var tileTouched = false
     private var givingBack: Job? = null
 
+    /** The tile's app a tap last gave the keys to ([Host.focusTile]); null once the dashboard has them again. */
+    @Volatile private var keysWith: Host? = null
+
     private var raising: Job? = null
 
     /** Home or Back held back by [keyWhileAway], until let go. */
@@ -434,6 +431,7 @@ internal object EmbeddedApp {
     @Volatile var dashboardFocused = false
         set(value) {
             if (value && !field) dashboardFocusGains++
+            if (value) keysWith = null
             field = value
         }
 
@@ -551,9 +549,6 @@ internal object EmbeddedApp {
     /** The value by which it reopens none. */
     private const val NO_NAVI = "not_restore_navi"
 
-    /** How long the firmware is given to save its record at switch-off before it is looked at. */
-    private const val NAVI_SAVED_MS = 2_000L
-
     /** How long after a touch on the dashboard, or a key, what opens full screen is the user's doing. */
     private const val USER_OPENS_MS = 3_000L
 
@@ -622,20 +617,17 @@ internal object EmbeddedApp {
     /**
      * The ignition went off: the dashboard comes in front at once, so the unit
      * sleeps, and wakes, on it (the app that was in front goes on behind it:
-     * music, guidance), and the unit is not to reopen any app full screen at
-     * the next start.
+     * music, guidance). The firmware's record of the app to reopen is left alone
+     * here: wiped through the shell while the unit went to sleep, FYT units lost
+     * their deep sleep and cold-booted (TheNobody, only with Shizuku, 2026-12-09).
      */
     fun carStopped(context: Context) {
         mainScope.launch { bringHome(context, "switch-off") }
-        scope.launch {
-            delay(NAVI_SAVED_MS)
-            forgetNaviToRestore(context)
-        }
     }
 
     /**
      * The ignition came on: the unit reads its record a few seconds from now,
-     * so it is wiped again first, then watched in case it opens the app anyway.
+     * so it is wiped first, then watched in case it opens the app anyway.
      */
     fun carStarted(context: Context) {
         scope.launch { forgetNaviToRestore(context) }
@@ -698,6 +690,7 @@ internal object EmbeddedApp {
         if (!android.provider.Settings.canDrawOverlays(context) && PrivilegedShell.access.value.shell) {
             val app = context.applicationContext
             scope.launch {
+                if (!DockShell.unattended(app)) return@launch
                 runCatching { DockShell.shell(app, "am start -c android.intent.category.HOME -n ${FloatingHome.component(app).flattenToShortString()}") }
                     .onFailure { Log.w(TAG, "$why: can't bring the dashboard back through the shell", it) }
             }
@@ -955,38 +948,44 @@ internal object EmbeddedApp {
         keysAway = true
         givingBack?.cancel()
         givingBack = mainScope.launch {
-            // The app is typing: its pop-up lists (Waze's addresses) closed the moment a finger
-            // landed on the dashboard, which took the keys before the tap reached the app.
-            delay(TYPING_LOOK_MS)
-            declineKeysWhileTyping()
             repeat(GIVE_BACK_TRIES) { look ->
-                delay(if (look == 0) KEYBOARD_GRACE_MS - TYPING_LOOK_MS else GIVE_BACK_MS)
+                delay(if (look == 0) KEYBOARD_GRACE_MS else GIVE_BACK_MS)
                 val activity = dashboard?.get() ?: return@launch
                 if (!keyboardUp(activity)) {
                     giveKeysBack()
                     return@launch
                 }
-                declineKeysWhileTyping()
             }
             // Given up looking: the dashboard takes the keys at its next touch, as before.
             dashboard?.get()?.let { DashboardFocus.decline(it, DashboardFocus.Reason.TILE_TYPING, false) }
         }
+        declineKeysForTile()
     }
 
-    /** The keyboard is up for a tile's app that has the keys: the dashboard's window leaves them there. Main thread. */
-    private fun declineKeysWhileTyping() {
+    /** The dashboard's window lost the keys ([MainActivity.onWindowFocusChanged]). Main thread. */
+    fun dashboardLostKeys() {
+        if (givingBack?.isActive == true) declineKeysForTile()
+    }
+
+    /**
+     * A tile's app has the keys after a tap in it: the dashboard's window leaves them there
+     * until they are given back. Its next tap landed on the dashboard first, which took the
+     * keys: the app dropped the press (a tap that did nothing) and closed its keyboard and its
+     * pop-up lists (Waze's addresses). Waiting to see a keyboard first left a gap for both.
+     * Not while the dashboard still has the keys: they would go to whatever is behind it. Main thread.
+     */
+    private fun declineKeysForTile() {
         val activity = dashboard?.get() ?: return
-        if (keysAway && !dashboardFocused && keyboardUp(activity) &&
-            DashboardFocus.decline(activity, DashboardFocus.Reason.TILE_TYPING, true)
-        ) Log.i(TAG, "dashboard declines the keys while a tile's app is typing")
+        if (keysAway && !dashboardFocused && DashboardFocus.decline(activity, DashboardFocus.Reason.TILE_TYPING, true))
+            Log.i(TAG, "dashboard leaves the keys with the tile's app")
     }
 
     /** Whether the on-screen keyboard shows (for an app inside a tile, typing a search). */
-    private fun keyboardUp(context: Context): Boolean = Edition.full && runCatching {
-        // @hide, public on Android 10 and 11.
+    private fun keyboardUp(context: Context): Boolean = SplitAccessibilityService.keyboardShows() ?: (Edition.full && runCatching {
+        // @hide, public on Android 10 and 11; it misses the keyboard of a tile's app on newer ones, so only without the service.
         val imm = context.getSystemService(InputMethodManager::class.java)
         (HiddenApi.invoke(InputMethodManager::class.java, imm, "getInputMethodWindowVisibleHeight") as Int) > 0
-    }.getOrDefault(false)
+    }.getOrDefault(false))
 
     /**
      * A key seen by the accessibility service before anyone else, while a
@@ -1199,10 +1198,12 @@ internal object EmbeddedApp {
      * (2026-11-30). Never while it [playing] (music must go on with its tile off screen, and Android stops
      * an app whose display is off), never a navigation app (Google Maps wakes black, and guidance goes on),
      * never while its picture is [copied] to the second screen. The driver's own [mapApp] (Canvas's map,
-     * any navigation app) is a navigation app like the two known ones.
+     * any navigation app) is a navigation app like the two known ones. Waze alone does rest when [wazeFree]:
+     * it guides nowhere and the driver lets it. Hidden, it drew 30 frames a second and took over half a core
+     * while the 3D world beside a map fell under 20 (K706, 2026-12-30).
      */
-    fun restsHidden(packageName: String, playing: Boolean, copied: Boolean, mapApp: String? = null): Boolean =
-        !playing && !copied && packageName !in NavDirections.PACKAGES && packageName != mapApp
+    fun restsHidden(packageName: String, playing: Boolean, copied: Boolean, mapApp: String? = null, wazeFree: Boolean = false): Boolean =
+        !playing && !copied && if (packageName == NavHandoff.WAZE && wazeFree) true else packageName !in NavDirections.PACKAGES && packageName != mapApp
 
     /** Closes the displays of the apps not in [keep]; each app closes with its display. */
     fun releaseUnless(keep: Set<String>) {
@@ -1316,7 +1317,10 @@ internal object EmbeddedApp {
                     val vd = display ?: return@launch
                     if (retired) return@launch
                     if (shownSurface != null) return@launch
-                    val rest = restsHidden(packageName, playing(), relay != null, CanvasTabs.mapApp.value)
+                    val rest = restsHidden(
+                        packageName, playing(), relay != null, CanvasTabs.mapApp.value,
+                        wazeFree = Edition.full && WazeWake.setting.value.restsHidden && !NavDirections.wazeGuides()
+                    )
                     if (rest && vd.surface != null) vd.surface = null
                     else if (!rest && vd.surface == null) vd.surface = idlePicture(shownWidth, shownHeight)
                 }
@@ -1549,6 +1553,8 @@ internal object EmbeddedApp {
             runCatching { HiddenApi.invoke(ActivityOptions::class.java, options, "setLaunchWindowingMode", WINDOWING_MODE_FULLSCREEN) }
             openedAt = SystemClock.elapsedRealtime()
             handedAt = openedAt
+            // Resting ([restWhileHidden]), its display is off and it would sleep through what it is asked.
+            if (vd.surface == null) vd.surface = idlePicture(shownWidth, shownHeight)
             val ok = runCatching { context.startActivity(intent, options.toBundle()) }
                 .onFailure { Log.w(TAG, "$packageName refused the intent on display ${vd.displayId}", it) }
                 .isSuccess
@@ -2229,9 +2235,11 @@ internal object EmbeddedApp {
         private fun focusTile(): Long? {
             val task = tileTask ?: return null
             if (_status.value != Status.SHOWN) return null
-            // Only while the dashboard has the keys: when the app already has them (its keyboard
-            // up), they stay where they are.
-            if (!dashboardFocused) return null
+            // Only while the dashboard or another tile's app has the keys (the dashboard now leaves
+            // them with a tile's app after a tap): when this app has them, they stay where they are.
+            val other = keysWith
+            if (!dashboardFocused && (other == null || other === this)) return null
+            keysWith = this
             val began = SystemClock.uptimeMillis()
             runCatching { raiseFirmly(context, task, dashboardTask, 0) }.onFailure {
                 // The task is gone (the app reopened): found again when it is placed.

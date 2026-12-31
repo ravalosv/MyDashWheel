@@ -50,6 +50,8 @@ internal object ShadowRoute {
     private const val REROUTE_GAP_MAX_MS = 3 * 60_000L
     /** This close to the destination the trip is over. */
     private const val ARRIVED_M = 60.0
+    /** With live traffic, the route is asked for again this often: how it flows ahead changes. */
+    private const val TRAFFIC_MS = 5 * 60_000L
     /** A handed-off destination still counts this long without the navigation app running (it is starting). */
     internal const val HANDOFF_FRESH_MS = 3 * 60_000L
 
@@ -97,7 +99,9 @@ internal object ShadowRoute {
      * (the trip ended, and the next one may be typed into the app itself).
      */
     internal fun armed(current: NavHandoff.Target?, target: NavHandoff.Target?, running: Boolean, nowMs: Long): NavHandoff.Target? {
-        if (target != null && target != current && nowMs - target.at < HANDOFF_FRESH_MS) return target
+        // Ended by the driver ([NavHandoff.ended]).
+        if (target == null) return null
+        if (target != current && nowMs - target.at < HANDOFF_FRESH_MS) return target
         if (current != null && !running && nowMs - current.at > HANDOFF_FRESH_MS) return null
         return current
     }
@@ -161,7 +165,8 @@ internal object ShadowRoute {
             val off = fix != null && fix.offM > OFF_ROUTE_M
             if (off) { if (offSince == 0L) offSince = now } else offSince = 0L
             val stale = off && now - offSince > OFF_ROUTE_MS
-            if ((current == null || stale) && request == null && (lastRequest == 0L || now - lastRequest > Backoff.doubling(REROUTE_GAP_MS, REROUTE_GAP_MAX_MS, failures))) {
+            val old = current != null && trafficRoutes() && now - lastRequest > TRAFFIC_MS
+            if ((current == null || stale || old) && request == null && (lastRequest == 0L || now - lastRequest > Backoff.doubling(REROUTE_GAP_MS, REROUTE_GAP_MAX_MS, failures))) {
                 lastRequest = now
                 request = async(Dispatchers.IO) { runCatching { plan(context, here, to) }.onFailure { Log.w(TAG, "no route: ${it.message}") }.getOrNull() }
             }
@@ -258,6 +263,20 @@ internal class RouteProgress(val points: List<Pair<Double, Double>>) {
     }
 
     val lengthM: Double get() = cum.lastOrNull() ?: 0.0
+
+    /** What is left to drive from [alongM] metres past the route's start: from that place on its line to its end. */
+    fun ahead(alongM: Double): List<Pair<Double, Double>> {
+        val i = cum.indexOfFirst { it > alongM }
+        if (i < 0) return points.takeLast(1)
+        if (i == 0) return points
+        val t = (alongM - cum[i - 1]) / (cum[i] - cum[i - 1])
+        val (aLat, aLon) = points[i - 1]
+        val (bLat, bLon) = points[i]
+        return listOf((aLat + (bLat - aLat) * t) to (aLon + (bLon - aLon) * t)) + points.subList(i, points.size)
+    }
+
+    /** The route's first point [alongM] metres or more from its start; its last one past the end. */
+    fun pointAt(alongM: Double): Pair<Double, Double> = points[cum.indexOfFirst { it >= alongM }.takeIf { it >= 0 } ?: points.lastIndex]
 
     /** A place on the route's line, and the road's heading there (degrees from north, clockwise). */
     data class Snapped(val lat: Double, val lon: Double, val headingDeg: Float)

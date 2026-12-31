@@ -1,0 +1,14 @@
+<resources>
+    <string name="mine_widgets_category">ویجت‌های من</string>
+    <string name="mine_map_catalog_title">نقشهٔ من</string>
+    <string name="mine_map_hide_search_places">جست‌وجو و مکان‌ها</string>
+    <string name="mine_map_hide_search_places_on">پنهان</string>
+    <string name="mine_map_hide_search_places_off">نمایان</string>
+    <string name="mine_apps_widget_blurb">برای باز کردن فهرست برنامه‌ها لمس کنید</string>
+    <string name="mine_wifi_widget_label">وای‌فای</string>
+    <string name="mine_wifi_connected">وای‌فای متصل است</string>
+    <string name="mine_wifi_disconnected">وای‌فای قطع است</string>
+    <string name="mine_companion_widget_label">Companion</string>
+    <string name="mine_companion_connected">Companion متصل است</string>
+    <string name="mine_companion_disconnected">Companion قطع است</string>
+</resources>
